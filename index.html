@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trade Ledger</title>
+<meta name="theme-color" content="#0d1126">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ledger">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="bar">
+      <div class="brand"><i><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2"><path d="M1 9l3-4 3 2 4-5"/></svg></i>Trade Ledger</div>
+      <span class="chip sync" id="syncchip">Synced</span>
+      <span class="sp"></span>
+      <button class="iconbtn" id="theme" type="button">Theme</button>
+      <button class="primary" id="addany" type="button">+ Add</button>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav>
+  </header>
+  <main id="view"></main>
+</div>
+<div class="login" id="login">
+  <div class="lcard">
+    <div class="brand">Trade Ledger</div>
+    <h2 id="ltitle">Sign in</h2>
+    <p id="ltext">Only your Google account can open your ledger. Your data is private to you.</p>
+    <button class="primary" id="gbtn" type="button">Continue with Google</button>
+    <p class="note" id="lerr" role="alert"></p>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
