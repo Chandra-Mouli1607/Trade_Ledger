@@ -212,8 +212,8 @@ V.accounts=function(){
   +(accounts.length?`<div class="card"><div class="tablewrap"><table style="min-width:1500px"><thead><tr><th>#</th><th>Account ID</th><th>Firm</th><th class="r">Size</th><th>Type · Model</th><th>Status</th><th class="r">Balance</th><th class="r">P/L</th><th class="r">Breach level</th><th class="r">Buffer</th><th class="r">Withdrawable</th><th class="r">Max risk / trade</th><th>Next payout</th><th class="r">Cost</th><th class="r">Payouts</th><th class="r">ROI</th><th>Action</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`:empty('No funded accounts yet','They appear here when you mark a challenge as passed and add the funded ID.','account'))
 };
 const sortedPay=()=>payouts.slice().sort(byDate);
-const certList=(items,selId,key)=>`<div class="certlist">${items.map(it=>`<button class="prow ${it.k===selId?'on':''}" data-${key}="${it.k}" type="button"><span class="ord">${it.o}</span><span class="m"><b>${esc(it.t)}</b><span>${esc(it.s)}</span></span>${it.b?'<span class="pill p-good" title="Certificate uploaded">✓</span>':''}</button>`).join('')}</div>`;
-const FILE_CAP=5,PDF_MAX=650*1024,DATA_MAX=900000;
+const certPick=(items,selId,key,label)=>`<div class="certpick"><label for="cs-${key}">${label}</label><select class="field" id="cs-${key}" data-sel="${key}">${items.map(it=>`<option value="${it.k}"${it.k===selId?' selected':''}>${esc(it.t)} · ${esc(it.s)}${it.b?'  ✓ uploaded':''}</option>`).join('')}</select></div>`;
+const FILE_CAPS={pass:5},PDF_MAX=650*1024,DATA_MAX=900000;
 const readURL=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(f)});
 async function shrink(file){
   const url=await readURL(file);
@@ -230,9 +230,9 @@ async function shrink(file){
   throw new Error('This image is too large, even after shrinking');
 }
 async function uploadFiles(spec,list){
-  const [kind,ref]=spec.split(':');let have=files.filter(f=>f.kind===kind&&f.ref===ref).length,ok=0;
+  const [kind,ref]=spec.split(':');let have=files.filter(f=>f.kind===kind&&f.ref===ref).length,ok=0;const cap=FILE_CAPS[kind]||Infinity;
   for(const f of Array.from(list)){
-    if(have>=FILE_CAP){toast('Up to '+FILE_CAP+' files for each item. Delete one first.',1);break}
+    if(have>=cap){toast('Up to '+cap+' files for each challenge. Delete one first.',1);break}
     try{
       let data,mime;
       if(f.type==='application/pdf'){
@@ -257,15 +257,15 @@ function openFile(id){
 function fileStage(kind,ref,title,sub){
   const fl=files.filter(f=>f.kind===kind&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
   const items=fl.map(f=>`<div class="card fileitem"><div class="row" style="align-items:center"><b class="fname">${f.mime==='application/pdf'?'📄 ':''}${esc(f.name)}</b><span class="sp"></span><button class="iconbtn" data-fopen="${f._id}" type="button">${f.mime==='application/pdf'?'Open':'Full size'}</button><button class="iconbtn" data-fdel="${f._id}" type="button">Delete</button></div>${f.mime==='application/pdf'?'':`<img class="fimg" src="${f.data}" alt="Certificate: ${esc(f.name)}">`}</div>`).join('');
-  return `<div class="row" style="align-items:center;margin-bottom:10px"><div><h3 style="margin:0">${title}</h3><div class="note">${sub}</div></div><span class="sp"></span><label class="iconbtn upl">＋ Upload certificate<input type="file" accept="image/*,application/pdf" multiple hidden data-up="${kind}:${ref}"></label></div>${items||`<div class="card empty"><b>No certificate uploaded yet</b>Upload the image or PDF the firm sent you.</div>`}<p class="note">Images are shrunk to fit. PDFs must be under 650 KB. Up to ${FILE_CAP} files for each item.</p>`
+  return `<div class="row" style="align-items:center;margin-bottom:10px"><div><h3 style="margin:0">${title}</h3><div class="note">${sub}</div></div><span class="sp"></span><label class="iconbtn upl">＋ Upload certificate<input type="file" accept="image/*,application/pdf" multiple hidden data-up="${kind}:${ref}"></label></div>${items||`<div class="card empty"><b>No certificate uploaded yet</b>Upload the image or PDF the firm sent you.</div>`}<p class="note">Images are shrunk to fit. PDFs must be under 650 KB.${FILE_CAPS[kind]?' Up to '+FILE_CAPS[kind]+' files for each challenge.':''}</p>`
 }
 const hasFile=(kind,ref)=>files.some(f=>f.kind===kind&&f.ref===ref);
 function payCertBlock(){
   const list=sortedPay();if(!list.length)return empty('No payouts yet','Add a payout first, then upload the firm\u2019s certificate for it.','payout');
   if(!S.certPay||!list.some(p=>p._id===S.certPay))S.certPay=list[list.length-1]._id;
-  const items=list.map((x,i)=>({k:x._id,o:i+1,t:usd(net(x))+' · '+x.firm,s:fdate(x.d),b:hasFile('payout',x._id)})).reverse();
+  const items=list.map((x,i)=>({k:x._id,o:i+1,t:'#'+(i+1)+' '+usd(net(x))+' · '+x.firm,s:fdate(x.d)+(x.acc?' · '+x.acc:''),b:hasFile('payout',x._id)})).reverse();
   const p=list.find(x=>x._id===S.certPay);
-  return `<div class="certs">${certList(items,S.certPay,'cp')}<div class="cert-stage">${fileStage('payout',p._id,usd(net(p))+' from '+esc(p.firm),fdate(p.d)+(p.acc?' · account '+esc(p.acc):''))}</div></div>`
+  return `${certPick(items,S.certPay,'cp','Choose a payout')}<div class="cert-stage">${fileStage('payout',p._id,usd(net(p))+' from '+esc(p.firm),fdate(p.d)+(p.acc?' · account '+esc(p.acc):''))}</div>`
 }
 V.payouts=function(){
   const list=sortedPay();
@@ -358,12 +358,14 @@ V.report=function(){
   +`<div class="card"><h3>Funded accounts now</h3>${accs.length?accs.map(x=>{const c=accCalc(x);return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(x.id)} · ${esc(x.firm)} ${usd(num(x.size),0)}</span><span class="num">${usd(num(x.bal))} <span class="${c.pl>=0?'pos':'neg'}">(${c.pl.toFixed(2)}%)</span></span></div>`}).join(''):'<p class="note">No active accounts.</p>'}</div>`
 };
 V['pass-certs']=function(){
-  const list=challenges.filter(c=>c.out==='Passed').sort(byDate);
-  const head=`<div class="head"><div><h2>Passing certificates</h2><p>Upload the certificate each firm sends when you pass</p></div></div>`;
-  if(!list.length)return head+empty('Nothing passed yet','When you mark a challenge as passed, you can upload its certificate here.');
-  if(!S.certAcc||!list.some(c=>c._id===S.certAcc))S.certAcc=list[list.length-1]._id;
-  const c=list.find(x=>x._id===S.certAcc),items=list.map((x,i)=>({k:x._id,o:i+1,t:x.firm,s:usd(num(x.size),0)+' · '+x.type+(x.model?' '+x.model:''),b:hasFile('pass',x._id)})).reverse();
-  return head+`<div class="certs">${certList(items,S.certAcc,'ca')}<div class="cert-stage">${fileStage('pass',c._id,esc(c.firm)+' · '+usd(num(c.size),0),esc(c.type)+(c.model?' '+esc(c.model):'')+(c.fid?' · funded ID '+esc(c.fid):'')+(c.end?' · passed '+fdate(c.end):''))}</div></div>`
+  const list=challenges.slice().sort(byDate);
+  const head=`<div class="head"><div><h2>Passing certificates</h2><p>Upload the certificate a firm sends for any of your challenges</p></div></div>`;
+  if(!list.length)return head+empty('No challenges yet','Add a challenge first, then upload its certificate here.','challenge');
+  if(!S.certAcc||!list.some(c=>c._id===S.certAcc)){const ps=list.filter(c=>c.out==='Passed');S.certAcc=(ps.length?ps[ps.length-1]:list[list.length-1])._id}
+  const c=list.find(x=>x._id===S.certAcc);
+  const items=list.map((x,i)=>({k:x._id,o:i+1,t:'#'+(i+1)+' '+x.firm+' · '+usd(num(x.size),0),s:x.type+(x.model?' '+x.model:'')+(x.p1?' · '+x.p1:'')+' · '+(x.out||'In Progress'),b:hasFile('pass',x._id)})).reverse();
+  const ids=[c.p1,c.p2,c.fid].filter(Boolean).join(' → ');
+  return head+`${certPick(items,S.certAcc,'ca','Choose a challenge account')}<div class="cert-stage">${fileStage('pass',c._id,esc(c.firm)+' · '+usd(num(c.size),0),esc(c.type)+(c.model?' '+esc(c.model):'')+' · '+esc(c.out||'In Progress')+(ids?' · '+esc(ids):'')+(c.end?' · ended '+fdate(c.end):''))}</div>`
 };
 V['payout-certs']=function(){return `<div class="head"><div><h2>Payout certificates</h2><p>Upload the certificate each firm sends with a payout</p></div></div>`+payCertBlock()};
 V.settings=function(){
@@ -499,6 +501,7 @@ document.addEventListener('change',e=>{
   if(id==='fy'||id==='fy2'){S.year=v;render()}else if(id==='fm'){S.month=v;render()}
   else if(id==='eqacc'){S.eqAcc=v;render()}else if(id==='ry'){S.repYear=v;render()}else if(id==='rm'){S.repMonth=v;render()}
   else if(id==='chout'){S.chOut=v;render()}else if(id==='chfirm'){S.chFirm=v;render()}
+  else if(el.dataset&&el.dataset.sel){if(el.dataset.sel==='ca')S.certAcc=v;else S.certPay=v;render()}
   else if(id==='impfile'){readImport(el.files[0])}
   else if(el.dataset&&el.dataset.up){const fl=Array.from(el.files);el.value='';if(fl.length)uploadFiles(el.dataset.up,fl)}
   else if(el.dataset&&el.dataset.bal){const a=accounts.find(x=>x._id===el.dataset.bal);if(a){const b=parseFloat(v);if(!isNaN(b)){upd('accounts',a._id,{bal:b,peak:Math.max(num(a.peak),b,num(a.size))});toast('Balance saved')}}}

@@ -163,3 +163,6 @@ a.lnk{color:var(--accent);font-weight:700;cursor:pointer;background:none;border:
 .fileitem{margin-bottom:12px}
 .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fimg{display:block;width:100%;max-height:80vh;object-fit:contain;border-radius:10px;margin-top:10px;background:#fff;border:1px solid var(--line)}
+.certpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.certpick label{font-weight:700;font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.certpick select{flex:1;min-width:240px;max-width:640px;padding:11px 12px;font-weight:600}
