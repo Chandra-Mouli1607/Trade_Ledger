@@ -159,3 +159,7 @@ a.lnk{color:var(--accent);font-weight:700;cursor:pointer;background:none;border:
   th{padding:8px 6px;font-size:10.5px;letter-spacing:.03em}
   td{padding:9px 6px;font-size:13px}
 }
+.upl{cursor:pointer;background:var(--accent);color:#fff;border-color:transparent;display:inline-flex;align-items:center;gap:4px}
+.fileitem{margin-bottom:12px}
+.fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fimg{display:block;width:100%;max-height:80vh;object-fit:contain;border-radius:10px;margin-top:10px;background:#fff;border:1px solid var(--line)}

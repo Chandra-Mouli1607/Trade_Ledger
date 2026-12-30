@@ -43,8 +43,8 @@ const CUR_YEAR=String(new Date().getFullYear());
 /* ---------------- state ---------------- */
 let USER=null,db=null,auth=null;
 let challenges=[],accounts=[],payouts=[],balLog=[],rules=[],journal=[],SET={};
-const SETTERS={challenges:v=>challenges=v,accounts:v=>accounts=v,payouts:v=>payouts=v,balance:v=>balLog=v,rules:v=>rules=v,journal:v=>journal=v};
-const loaded={};let unsubs=[];
+const SETTERS={challenges:v=>challenges=v,accounts:v=>accounts=v,payouts:v=>payouts=v,balance:v=>balLog=v,rules:v=>rules=v,journal:v=>journal=v,files:v=>files=v};
+const loaded={};let unsubs=[];let files=[];
 const S={tab:'dashboard',year:CUR_YEAR,month:'All',countN:0,countInit:false,payView:'count',certAcc:null,certPay:null,
   repYear:CUR_YEAR,repMonth:String(new Date().getMonth()+1),eqAcc:null,chOut:'All',chFirm:'All',imp:null};
 const TABS=[['dashboard','Dashboard'],['challenges','Challenges'],['accounts','Funded Accounts'],['payouts','Payouts'],['journal','Journal'],['balance','Balance Log'],['equity','Equity Curve'],['rules','Firm Rules'],['goals','Goals'],['monthly','Monthly'],['yearly','Yearly'],['breach','Breach Analysis'],['report','Monthly Report'],['pass-certs','Passing Certificates',1],['payout-certs','Payout Certificates',1],['settings','Settings']];
@@ -83,7 +83,7 @@ function listen(){
   unsubs.push(onSnapshot(docRef('settings','main'),snap=>{SET=snap.exists()?snap.data():{};loaded.settings=1;schedule()},fail));
   setTimeout(()=>{if(USER&&Object.keys(loaded).length<7){loaded.timeout=1;schedule()}},6000);
 }
-function unlisten(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];Object.keys(loaded).forEach(k=>delete loaded[k]);challenges=[];accounts=[];payouts=[];balLog=[];rules=[];journal=[];SET={}}
+function unlisten(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];Object.keys(loaded).forEach(k=>delete loaded[k]);challenges=[];accounts=[];payouts=[];balLog=[];rules=[];journal=[];files=[];SET={}}
 let raf=0;function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})}
 
 /* ---------------- calculations ---------------- */
@@ -212,17 +212,60 @@ V.accounts=function(){
   +(accounts.length?`<div class="card"><div class="tablewrap"><table style="min-width:1500px"><thead><tr><th>#</th><th>Account ID</th><th>Firm</th><th class="r">Size</th><th>Type · Model</th><th>Status</th><th class="r">Balance</th><th class="r">P/L</th><th class="r">Breach level</th><th class="r">Buffer</th><th class="r">Withdrawable</th><th class="r">Max risk / trade</th><th>Next payout</th><th class="r">Cost</th><th class="r">Payouts</th><th class="r">ROI</th><th>Action</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`:empty('No funded accounts yet','They appear here when you mark a challenge as passed and add the funded ID.','account'))
 };
 const sortedPay=()=>payouts.slice().sort(byDate);
-function payCertHTML(p){
-  const list=sortedPay();let t=0,tot=0;list.forEach((x,i)=>{t+=net(x);if(x._id===p._id){tot=t}});const idx=list.findIndex(x=>x._id===p._id);
-  return `<div class="cert"><div class="frame"></div><div class="in"><div><div class="eyebrow">Payout ${idx+1} of ${list.length}</div><h4>Payout Certificate</h4></div><div><div class="line">${esc(owner())} received</div><div class="amt num">${usd(net(p))}</div><div class="line" style="margin-top:.8cqw">from ${esc(p.firm)}${p.acc?' on account '+esc(p.acc):''}</div></div><div class="facts"><div><span>Date</span><b>${fdate(p.d)}</b></div><div><span>Method</span><b>${esc(p.method||'–')}</b></div><div><span>Gross</span><b>${usd(num(p.amt))}</b></div><div><span>Total so far</span><b>${usd(tot)}</b></div></div><div class="foot">TRADE LEDGER · PERSONAL RECORD, NOT ISSUED BY THE FIRM</div></div>${seal()}</div>`
+const certList=(items,selId,key)=>`<div class="certlist">${items.map(it=>`<button class="prow ${it.k===selId?'on':''}" data-${key}="${it.k}" type="button"><span class="ord">${it.o}</span><span class="m"><b>${esc(it.t)}</b><span>${esc(it.s)}</span></span>${it.b?'<span class="pill p-good" title="Certificate uploaded">✓</span>':''}</button>`).join('')}</div>`;
+const FILE_CAP=5,PDF_MAX=650*1024,DATA_MAX=900000;
+const readURL=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(f)});
+async function shrink(file){
+  const url=await readURL(file);
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('This image could not be opened'));i.src=url});
+  let max=1800,q=.85;
+  for(let n=0;n<8;n++){
+    const sc=Math.min(1,max/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*sc));c.height=Math.max(1,Math.round(img.height*sc));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    const out=c.toDataURL('image/jpeg',q);
+    if(out.length<=DATA_MAX)return out;
+    q=Math.max(.5,q-.1);max=Math.round(max*.8);
+  }
+  throw new Error('This image is too large, even after shrinking');
 }
-const seal=()=>`<svg class="seal" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#b08a2e"/><circle cx="50" cy="50" r="38" fill="none" stroke="#fbf8ef" stroke-width="2"/><path d="M30 52l14 14 27-30" fill="none" stroke="#fbf8ef" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const certList=(items,selId,key)=>`<div class="certlist">${items.map(it=>`<button class="prow ${it.k===selId?'on':''}" data-${key}="${it.k}" type="button"><span class="ord">${it.o}</span><span class="m"><b>${esc(it.t)}</b><span>${esc(it.s)}</span></span></button>`).join('')}</div>`;
+async function uploadFiles(spec,list){
+  const [kind,ref]=spec.split(':');let have=files.filter(f=>f.kind===kind&&f.ref===ref).length,ok=0;
+  for(const f of Array.from(list)){
+    if(have>=FILE_CAP){toast('Up to '+FILE_CAP+' files for each item. Delete one first.',1);break}
+    try{
+      let data,mime;
+      if(f.type==='application/pdf'){
+        if(f.size>PDF_MAX)throw new Error('This PDF is over 650 KB. Screenshot it as an image, or make the PDF smaller.');
+        data=await readURL(f);mime='application/pdf';
+        if(data.length>DATA_MAX)throw new Error('This PDF is too large to store.');
+      }else if((f.type||'').startsWith('image/')){data=await shrink(f);mime='image/jpeg'}
+      else throw new Error('Only images and PDFs can be uploaded.');
+      toast('Saving '+f.name+'…');
+      const saved=await add('files',{kind,ref,name:f.name,mime,data,size:f.size,at:Date.now()});
+      if(!saved)return;
+      have++;ok++;
+    }catch(e){toast(e.message||'Upload failed',1);return}
+  }
+  if(ok)toast(ok===1?'Certificate saved':ok+' certificates saved');
+}
+function openFile(id){
+  const f=files.find(x=>x._id===id);if(!f)return;
+  const w=window.open('','_blank');
+  fetch(f.data).then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);if(w)w.location.href=u;else{const a=document.createElement('a');a.href=u;a.target='_blank';a.download=f.name;document.body.appendChild(a);a.click();a.remove()}}).catch(()=>{if(w)w.close();toast('Could not open the file',1)});
+}
+function fileStage(kind,ref,title,sub){
+  const fl=files.filter(f=>f.kind===kind&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
+  const items=fl.map(f=>`<div class="card fileitem"><div class="row" style="align-items:center"><b class="fname">${f.mime==='application/pdf'?'📄 ':''}${esc(f.name)}</b><span class="sp"></span><button class="iconbtn" data-fopen="${f._id}" type="button">${f.mime==='application/pdf'?'Open':'Full size'}</button><button class="iconbtn" data-fdel="${f._id}" type="button">Delete</button></div>${f.mime==='application/pdf'?'':`<img class="fimg" src="${f.data}" alt="Certificate: ${esc(f.name)}">`}</div>`).join('');
+  return `<div class="row" style="align-items:center;margin-bottom:10px"><div><h3 style="margin:0">${title}</h3><div class="note">${sub}</div></div><span class="sp"></span><label class="iconbtn upl">＋ Upload certificate<input type="file" accept="image/*,application/pdf" multiple hidden data-up="${kind}:${ref}"></label></div>${items||`<div class="card empty"><b>No certificate uploaded yet</b>Upload the image or PDF the firm sent you.</div>`}<p class="note">Images are shrunk to fit. PDFs must be under 650 KB. Up to ${FILE_CAP} files for each item.</p>`
+}
+const hasFile=(kind,ref)=>files.some(f=>f.kind===kind&&f.ref===ref);
 function payCertBlock(){
-  const list=sortedPay();if(!list.length)return empty('No payouts yet','A certificate is made for every payout you add.','payout');
+  const list=sortedPay();if(!list.length)return empty('No payouts yet','Add a payout first, then upload the firm\u2019s certificate for it.','payout');
   if(!S.certPay||!list.some(p=>p._id===S.certPay))S.certPay=list[list.length-1]._id;
-  const items=list.map((x,i)=>({k:x._id,o:i+1,t:usd(net(x))+' · '+x.firm,s:fdate(x.d)})).reverse();
-  return `<div class="certs">${certList(items,S.certPay,'cp')}<div class="cert-stage">${payCertHTML(list.find(p=>p._id===S.certPay))}<p class="note" style="margin-top:10px">Your own record of the payout. It is not issued by the firm.</p></div></div>`
+  const items=list.map((x,i)=>({k:x._id,o:i+1,t:usd(net(x))+' · '+x.firm,s:fdate(x.d),b:hasFile('payout',x._id)})).reverse();
+  const p=list.find(x=>x._id===S.certPay);
+  return `<div class="certs">${certList(items,S.certPay,'cp')}<div class="cert-stage">${fileStage('payout',p._id,usd(net(p))+' from '+esc(p.firm),fdate(p.d)+(p.acc?' · account '+esc(p.acc):''))}</div></div>`
 }
 V.payouts=function(){
   const list=sortedPay();
@@ -316,19 +359,17 @@ V.report=function(){
 };
 V['pass-certs']=function(){
   const list=challenges.filter(c=>c.out==='Passed').sort(byDate);
-  const head=`<div class="head"><div><h2>Passing certificates</h2><p>One for every challenge you passed</p></div></div>`;
-  if(!list.length)return head+empty('Nothing passed yet','When you mark a challenge as passed, its certificate appears here.');
+  const head=`<div class="head"><div><h2>Passing certificates</h2><p>Upload the certificate each firm sends when you pass</p></div></div>`;
+  if(!list.length)return head+empty('Nothing passed yet','When you mark a challenge as passed, you can upload its certificate here.');
   if(!S.certAcc||!list.some(c=>c._id===S.certAcc))S.certAcc=list[list.length-1]._id;
-  const c=list.find(x=>x._id===S.certAcc),items=list.map((x,i)=>({k:x._id,o:i+1,t:x.firm,s:usd(num(x.size),0)+' · '+x.type+(x.model?' '+x.model:'')})).reverse();
-  const phases=c.type==='1 Step'||c.type==='Instant'?'the evaluation':'all phases';
-  return head+`<div class="certs">${certList(items,S.certAcc,'ca')}<div class="cert-stage"><div class="cert"><div class="frame"></div><div class="in"><div><div class="eyebrow">${esc(c.firm)}</div><h4>Certificate of Completion</h4></div><div><div class="line">This certifies that</div><div class="name">${esc(owner())}</div><div class="line">has passed ${phases} of the ${usd(num(c.size),0)} ${esc(c.type)}${c.model?' '+esc(c.model):''} evaluation<br>and qualified for a funded account.</div></div><div class="facts"><div><span>Account size</span><b>${usd(num(c.size),0)}</b></div><div><span>Completed</span><b>${c.end?fdate(c.end):'–'}</b></div><div><span>Started</span><b>${fdate(c.d)}</b></div><div><span>Funded ID</span><b>${esc(c.fid)||'Pending'}</b></div></div><div class="foot">TRADE LEDGER · PERSONAL RECORD, NOT ISSUED BY THE FIRM</div></div>${seal()}</div><p class="note" style="margin-top:10px">Your own record of the result. It is not issued by the firm.</p></div></div>`
+  const c=list.find(x=>x._id===S.certAcc),items=list.map((x,i)=>({k:x._id,o:i+1,t:x.firm,s:usd(num(x.size),0)+' · '+x.type+(x.model?' '+x.model:''),b:hasFile('pass',x._id)})).reverse();
+  return head+`<div class="certs">${certList(items,S.certAcc,'ca')}<div class="cert-stage">${fileStage('pass',c._id,esc(c.firm)+' · '+usd(num(c.size),0),esc(c.type)+(c.model?' '+esc(c.model):'')+(c.fid?' · funded ID '+esc(c.fid):'')+(c.end?' · passed '+fdate(c.end):''))}</div></div>`
 };
-V['payout-certs']=function(){return `<div class="head"><div><h2>Payout certificates</h2><p>One for every payout you received</p></div></div>`+payCertBlock()};
+V['payout-certs']=function(){return `<div class="head"><div><h2>Payout certificates</h2><p>Upload the certificate each firm sends with a payout</p></div></div>`+payCertBlock()};
 V.settings=function(){
   const f=firms(),st=S.imp;
   const counts=o=>['challenges','accounts','payouts','balance','rules','journal'].map(k=>[k,(o[k]||[]).length]).filter(x=>x[1]);
   return `<div class="head"><div><h2>Settings</h2><p>${esc(USER?USER.email||'':'')}</p></div></div>`
-  +`<div class="card"><h3>Name on certificates</h3><div class="row" style="justify-content:flex-start"><input class="field" id="setname" value="${esc(owner())}" aria-label="Name on certificates" style="min-width:240px"><button class="iconbtn" id="savename" type="button">Save</button></div></div>`
   +`<div class="card"><h3>Firms</h3><div class="chips">${f.map(x=>`<span class="chipx">${esc(x)}<button data-rmfirm="${esc(x)}" type="button" aria-label="Remove ${esc(x)}">×</button></span>`).join('')||'<span class="note">No firms yet. Add one below, or just pick “Add new firm” in any form.</span>'}</div><div class="row" style="justify-content:flex-start;margin-top:12px"><input class="field" id="newfirm" placeholder="New firm name" aria-label="New firm name"><button class="iconbtn" id="addfirm" type="button">Add firm</button></div><p class="note">Removing a firm only removes it from the list. Existing records keep their firm name.</p></div>`
   +`<div class="card"><h3>Import my data</h3><p style="margin:0 0 10px">Choose the <b>my-data.json</b> file that came with the app. It brings in your challenges, funded accounts, firm rules, balance log and goals from the Excel tracker.</p><input id="impfile" type="file" accept=".json,application/json">`
   +(st?`<div style="margin-top:12px"><b>Ready to import:</b> ${counts(st).map(x=>x[1]+' '+x[0]).join(', ')||'nothing found in this file'}.${(challenges.length||accounts.length)?'<br><span class="neg">You already have data. Importing adds these on top, so you may see duplicates.</span>':''}<div class="row" style="justify-content:flex-start;margin-top:10px"><button class="primary" id="doimp" type="button">Import now</button><button class="iconbtn" id="cancelimp" type="button">Cancel</button></div></div>`:'')+`</div>`
@@ -390,7 +431,7 @@ function openKind(kind,id){
       if(old){upd(K.col,id,v);if(K.after)K.after(Object.assign({_id:id},v))}
       else{add(K.col,v);if(K.after)K.after(v)}
       toast(old?'Saved':'Added')},
-    onDelete:old?()=>{del(K.col,id);toast('Deleted')}:null});
+    onDelete:old?()=>{del(K.col,id);files.filter(f=>f.ref===id).forEach(f=>del('files',f._id));toast('Deleted')}:null});
 }
 const DATAOF=col=>({challenges,accounts,payouts,balance:balLog,rules,journal}[col]);
 function numFix(kind,v){['fee','ref','amt','b','bal','rate'].forEach(k=>{if(k in v&&v[k]==='')v[k]=(k==='rate'?'':0)});
@@ -437,6 +478,8 @@ document.addEventListener('click',e=>{
   const ad=e.target.closest('[data-add]');if(ad){openKind(ad.dataset.add);return}
   const pv=e.target.closest('[data-pv]');if(pv){S.payView=pv.dataset.pv;render();return}
   const c=e.target.closest('[data-cert]');if(c){S.certPay=c.dataset.cert;S.payView='certs';go('payouts');return}
+  const fo=e.target.closest('[data-fopen]');if(fo){openFile(fo.dataset.fopen);return}
+  const fd=e.target.closest('[data-fdel]');if(fd){if(confirm('Delete this uploaded certificate?')){del('files',fd.dataset.fdel);toast('Deleted')}return}
   const ca=e.target.closest('[data-ca]');if(ca){S.certAcc=ca.dataset.ca;render();return}
   const cp=e.target.closest('[data-cp]');if(cp){S.certPay=cp.dataset.cp;render();return}
   const r=e.target.closest('.prow[data-n]');if(r){const n=+r.dataset.n;S.countN=(S.countN===n?n-1:n);render();return}
@@ -445,7 +488,6 @@ document.addEventListener('click',e=>{
   if(id==='nextpay'){S.countN++;render()}
   else if(id==='resetpay'){S.countN=0;render()}
   else if(id==='addfirm'){const v=$('#newfirm').value.trim();if(v){ensureFirm(v);$('#newfirm').value=''}}
-  else if(id==='savename'){saveSet({name:$('#setname').value.trim()});toast('Saved')}
   else if(id==='signout'){signOut(auth)}
   else if(id==='backup')backup();
   else if(id==='cancelimp'){S.imp=null;render()}
@@ -458,6 +500,7 @@ document.addEventListener('change',e=>{
   else if(id==='eqacc'){S.eqAcc=v;render()}else if(id==='ry'){S.repYear=v;render()}else if(id==='rm'){S.repMonth=v;render()}
   else if(id==='chout'){S.chOut=v;render()}else if(id==='chfirm'){S.chFirm=v;render()}
   else if(id==='impfile'){readImport(el.files[0])}
+  else if(el.dataset&&el.dataset.up){const fl=Array.from(el.files);el.value='';if(fl.length)uploadFiles(el.dataset.up,fl)}
   else if(el.dataset&&el.dataset.bal){const a=accounts.find(x=>x._id===el.dataset.bal);if(a){const b=parseFloat(v);if(!isNaN(b)){upd('accounts',a._id,{bal:b,peak:Math.max(num(a.peak),b,num(a.size))});toast('Balance saved')}}}
   else if(el.dataset&&el.dataset.gy){const y=el.dataset.gy,f=el.dataset.f;saveSet({goals:{[y]:{[f]:parseFloat(v)||0}}})}
 });
@@ -484,7 +527,7 @@ async function runImport(){
   }catch(e){fail(e)}
 }
 function backup(){
-  const o={exported:new Date().toISOString(),challenges:challenges.map(clean),accounts:accounts.map(clean),payouts:payouts.map(clean),balance:balLog.map(clean),rules:rules.map(clean),journal:journal.map(clean),firms:firms(),goals:SET.goals||{}};
+  const o={exported:new Date().toISOString(),challenges:challenges.map(clean),accounts:accounts.map(clean),payouts:payouts.map(clean),balance:balLog.map(clean),rules:rules.map(clean),journal:journal.map(clean),firms:firms(),goals:SET.goals||{},files:files.map(f=>({kind:f.kind,ref:f.ref,name:f.name,mime:f.mime,data:f.data}))};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));a.download='trade-ledger-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
 }
 
