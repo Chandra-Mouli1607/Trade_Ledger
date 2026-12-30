@@ -1,6 +1,6 @@
 // Trade Ledger: prop firm tracker + journal. Data lives in your own Firestore, private to your Google account.
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,signInWithCredential,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,writeBatch} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 
@@ -499,7 +499,7 @@ if(!configured){
   const fapp=initializeApp(firebaseConfig);
   auth=getAuth(fapp);
   try{db=initializeFirestore(fapp,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){db=getFirestore(fapp)}
-  $('#gbtn').onclick=async()=>{
+  const popupSignIn=async()=>{
     $('#lerr').textContent='';
     try{await signInWithPopup(auth,new GoogleAuthProvider())}
     catch(e){
@@ -508,6 +508,24 @@ if(!configured){
       else if(e&&e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')$('#lerr').textContent=(e&&e.message)||'Sign-in failed';
     }
   };
+  $('#gbtn').onclick=popupSignIn;
+  // Preferred: Google's own button (needs googleClientId in firebase-config.js). Avoids Firebase's hosted popup page.
+  const cid=firebaseConfig.googleClientId;
+  if(cid&&!/PASTE/i.test(cid)){
+    $('#gbtn').hidden=true;
+    const holder=document.createElement('div');holder.id='gsi';holder.style.minHeight='44px';$('#gbtn').after(holder);
+    const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;
+    sc.onload=()=>{
+      google.accounts.id.initialize({client_id:cid,callback:async r=>{
+        $('#lerr').textContent='';
+        try{await signInWithCredential(auth,GoogleAuthProvider.credential(r.credential))}
+        catch(e){$('#lerr').textContent=(e&&e.code==='auth/operation-not-allowed')?'Google sign-in is not enabled in Firebase (Authentication, Sign-in method).':((e&&e.message)||'Sign-in failed')}
+      }});
+      google.accounts.id.renderButton(holder,{theme:'filled_blue',size:'large',text:'continue_with',shape:'pill',width:260});
+    };
+    sc.onerror=()=>{$('#gbtn').hidden=false;$('#lerr').textContent='Could not load Google sign-in. Check your connection and try again.'};
+    document.head.appendChild(sc);
+  }
   onAuthStateChanged(auth,u=>{
     if(u){USER=u;$('#login').hidden=true;fromHash();render();listen()}
     else{USER=null;unlisten();$('#view').innerHTML='';showLogin()}
