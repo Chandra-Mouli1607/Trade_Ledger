@@ -43,11 +43,11 @@ const CUR_YEAR=String(new Date().getFullYear());
 /* ---------------- state ---------------- */
 let USER=null,db=null,auth=null;
 let challenges=[],accounts=[],payouts=[],balLog=[],rules=[],journal=[],SET={};
-const SETTERS={challenges:v=>challenges=v,accounts:v=>accounts=v,payouts:v=>payouts=v,balance:v=>balLog=v,rules:v=>rules=v,journal:v=>journal=v,files:v=>files=v};
-const loaded={};let unsubs=[];let files=[];
+const SETTERS={challenges:v=>challenges=v,accounts:v=>accounts=v,payouts:v=>payouts=v,balance:v=>balLog=v,rules:v=>rules=v,journal:v=>journal=v,files:v=>files=v,lvltypes:v=>lvltypes=v,assetnotes:v=>assetnotes=v,strategies:v=>strategies=v,emodels:v=>emodels=v};
+const loaded={};let unsubs=[];let files=[],lvltypes=[],assetnotes=[],strategies=[],emodels=[];
 const S={tab:'dashboard',year:CUR_YEAR,month:'All',countN:0,countInit:false,payView:'count',certAcc:null,certPay:null,
   repYear:CUR_YEAR,repMonth:String(new Date().getMonth()+1),eqAcc:null,chOut:'All',chFirm:'All',imp:null};
-const TABS=[['dashboard','Dashboard'],['challenges','Challenges'],['accounts','Funded Accounts'],['payouts','Payouts'],['journal','Journal'],['balance','Balance Log'],['equity','Equity Curve'],['rules','Firm Rules'],['goals','Goals'],['monthly','Monthly'],['yearly','Yearly'],['breach','Breach Analysis'],['report','Monthly Report'],['pass-certs','Passing Certificates',1],['payout-certs','Payout Certificates',1],['settings','Settings']];
+const TABS=[['dashboard','Dashboard'],['challenges','Challenges'],['accounts','Funded Accounts'],['payouts','Payouts'],['journal','Journal'],['playbook','Playbook',1],['playbook-demo','Playbook Demo',1],['balance','Balance Log'],['equity','Equity Curve'],['rules','Firm Rules'],['goals','Goals'],['monthly','Monthly'],['yearly','Yearly'],['breach','Breach Analysis'],['report','Monthly Report'],['pass-certs','Passing Certificates',1],['payout-certs','Payout Certificates',1],['settings','Settings']];
 
 const firms=()=>{const s=[];[...(SET.firms||[]),...challenges.map(x=>x.firm),...accounts.map(x=>x.firm),...rules.map(x=>x.firm),...payouts.map(x=>x.firm)].forEach(f=>{if(f&&s.indexOf(f)<0)s.push(f)});return s};
 const owner=()=>SET.name||(USER&&USER.displayName)||'Trader';
@@ -83,7 +83,7 @@ function listen(){
   unsubs.push(onSnapshot(docRef('settings','main'),snap=>{SET=snap.exists()?snap.data():{};loaded.settings=1;schedule()},fail));
   setTimeout(()=>{if(USER&&Object.keys(loaded).length<7){loaded.timeout=1;schedule()}},6000);
 }
-function unlisten(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];Object.keys(loaded).forEach(k=>delete loaded[k]);challenges=[];accounts=[];payouts=[];balLog=[];rules=[];journal=[];files=[];SET={}}
+function unlisten(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];Object.keys(loaded).forEach(k=>delete loaded[k]);challenges=[];accounts=[];payouts=[];balLog=[];rules=[];journal=[];files=[];lvltypes=[];assetnotes=[];strategies=[];emodels=[];SET={}}
 let raf=0;function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})}
 
 /* ---------------- calculations ---------------- */
@@ -213,7 +213,7 @@ V.accounts=function(){
 };
 const sortedPay=()=>payouts.slice().sort(byDate);
 const certPick=(items,selId,key,label)=>`<div class="certpick"><label for="cs-${key}">${label}</label><select class="field" id="cs-${key}" data-sel="${key}">${items.map(it=>`<option value="${it.k}"${it.k===selId?' selected':''}>${esc(it.t)} · ${esc(it.s)}${it.b?'  ✓ uploaded':''}</option>`).join('')}</select></div>`;
-const FILE_CAPS={pass:5},PDF_MAX=650*1024,DATA_MAX=900000;
+const FILE_CAPS={pass:5,lvl:5,em:5},PDF_MAX=650*1024,DATA_MAX=900000;
 const readURL=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(f)});
 async function shrink(file){
   const url=await readURL(file);
@@ -232,7 +232,7 @@ async function shrink(file){
 async function uploadFiles(spec,list){
   const [kind,ref]=spec.split(':');let have=files.filter(f=>f.kind===kind&&f.ref===ref).length,ok=0;const cap=FILE_CAPS[kind]||Infinity;
   for(const f of Array.from(list)){
-    if(have>=cap){toast('Up to '+cap+' files for each challenge. Delete one first.',1);break}
+    if(have>=cap){toast('Up to '+cap+' files for each item. Delete one first.',1);break}
     try{
       let data,mime;
       if(f.type==='application/pdf'){
@@ -379,6 +379,125 @@ V.settings=function(){
   +`<div class="card"><h3>Account</h3><button class="iconbtn" id="signout" type="button">Sign out</button></div>`
 };
 
+/* ---------------- playbook ---------------- */
+const DEMO={
+ g:['A level only counts if it sits on the Daily or higher, or is an H4 level inside a Daily zone.','Take the wick for lines and the body-to-wick for zones. Never mix them.','Two or more different level types stacked at the same price (confluence) upgrades it to A grade.','A level touched twice is weak. The third touch is usually the break.','Price closing a 1H candle fully through a level, with no reaction, makes it invalid.','No level is traded on red-news days unless price has already reacted to it.'],
+ lvl:[
+  {_id:'dl0',n:'Previous day high / low',p:'A',tf:'Daily',as:'All assets',mark:['Open the Daily chart and take yesterday\u2019s high and low.','Draw a line at the wick tip, not the body.','Extend it across today\u2019s sessions.'],valid:['Yesterday\u2019s range was a normal size (not a tiny inside day)','Not yet swept today','Price has not closed a 1H candle beyond it'],invalid:['Swept and price closed 2 hourly candles beyond it','A new day starts (mark new ones)'],note:'The most watched liquidity. Reactions are strongest at London open.'},
+  {_id:'dl1',n:'Order block',p:'A',tf:'4H / 1H',as:'XAUUSD, EURUSD, US100',mark:['Find a strong displacement move that broke structure.','Mark the last opposite candle before that move.','Draw the zone from the candle\u2019s body to its wick.'],valid:['The move broke structure with a full-body candle','An FVG or imbalance was left behind','Unmitigated: price has not come back to it yet','In discount for demand, in premium for supply','Agrees with the Daily bias'],invalid:['Price closes fully through the block','Already used once (mitigated)','Daily bias has flipped'],note:'Use the 50% of the block as the precise entry level.'},
+  {_id:'dl2',n:'Fair value gap (FVG)',p:'B',tf:'4H / 1H / 15M',as:'All assets',mark:['Find three candles where candle 1 and candle 3 do not overlap.','Mark from the high of candle 1 to the low of candle 3 (for a bullish gap).'],valid:['Created by displacement, not a slow drift','Not yet filled','Formed with the trend, not against it'],invalid:['Price closes through the whole gap','Filled past its 50% midpoint and rejected'],note:'Works best when it sits inside a larger Daily zone.'},
+  {_id:'dl3',n:'Supply / demand zone (HTF)',p:'A',tf:'Weekly / Daily',as:'XAUUSD, EURUSD, GBPUSD',mark:['Find the base (tight range) before a strong move away.','Mark the whole base from its high to its low.','Note the date it formed.'],valid:['Strong move away from the base (at least 2\u00d7 its size)','Fresh: touched at most once','At least 2R of room to the next level','Clear origin, not in the middle of a range'],invalid:['Touched 3 times','Daily candle closes through the zone'],note:'Weekly zones outrank everything else.'},
+  {_id:'dl4',n:'Liquidity (equal highs / lows, Asian range)',p:'B',tf:'1H / 15M',as:'All assets',mark:['Mark two or more highs or lows at nearly the same price.','Or mark the Asian session high and low.'],valid:['At least 2 clean touches','Visible on 1H or higher','Obvious place for stops to sit'],invalid:['Already swept (the liquidity is gone)'],note:'These are targets more often than entries.'},
+  {_id:'dl5',n:'Round numbers / weekly and monthly open',p:'C',tf:'Weekly / Monthly',as:'XAUUSD, US100',mark:['Mark every 100 (or 50) points on gold, each 500 on US100.','Mark the weekly and monthly open lines.'],valid:['Lines up with another level type (confluence)'],invalid:['Nothing else sits there (alone it is not a level)'],note:'Only useful as confluence, never on its own.'}],
+ notes:[
+  {_id:'dn0',asset:'XAUUSD',tags:'London + NY \u00b7 Fast',pts:[{t:'Best moves: London open to NY open. The Asian range is usually the liquidity to be swept.',pin:1},{t:'Average daily range about 250\u2013350 points. Skip entries whose stop is wider than the max risk rule.'},{t:'Reacts strongly to US data: CPI, NFP, FOMC. No new trades 15 min either side.'},{t:'Spread widens at rollover (after NY close). Do not hold through it.'}]},
+  {_id:'dn1',asset:'EURUSD',tags:'London \u00b7 Slower',pts:[{t:'Respects 4H order blocks well in London. Quiet in Asia.',pin:1},{t:'Fridays after 1 pm London it stops moving, often mean-reverts.'},{t:'ECB and US data days move it fast. Check the calendar first.'}]},
+  {_id:'dn2',asset:'GBPUSD',tags:'London \u00b7 Volatile',pts:[{t:'Sweeps the Asian high or low in the first hour of London, then reverses.',pin:1},{t:'Wider wicks than EURUSD. Size down.'}]},
+  {_id:'dn3',asset:'US100',tags:'NY only \u00b7 Gaps',pts:[{t:'Only trade the NY open (first 90 min). Dead in Asia.',pin:1},{t:'Gaps at the open often get filled. Wait for the first 15M candle.'},{t:'Big-tech earnings weeks are unpredictable. Half size.'}]}],
+ strats:[
+  {_id:'ds0',n:'ICT Silver Bullet (London)',tf:'4H bias, 15M execution',as:'XAUUSD, EURUSD, GBPUSD',m:'London sweep + FVG, Breaker block',steps:['Mark 4H and Daily levels the night before','Identify bias: where is price drawn to?','Wait for the Asian high or low to be swept','Enter on the FVG after displacement','Target the next marked level, minimum 2R'],rules:['Max 2 trades a day','Stop after 2 losses in a row','No trade 15 min around red news'],avoid:'Choppy Asian-style range all morning, Friday afternoon.'},
+  {_id:'ds1',n:'Daily level retest',tf:'Daily bias, 1H execution',as:'EURUSD, US100',m:'Order block retest',steps:['Mark Daily supply and demand weekly','Only trade when price reaches a marked level','Confirm with a shift in structure on 1H','Enter at the retest, stop beyond the zone'],rules:['Max 1 trade per level','Half size if the level is older than 2 weeks'],avoid:'Levels already tapped twice.'},
+  {_id:'ds2',n:'NY open fade',tf:'5M execution',as:'US100, XAUUSD',m:'NY open reversal',steps:['Let the first 15M candle close','Look for a sweep of the pre-market high or low','Enter on the reversal, stop beyond the sweep'],rules:['Half risk until the win rate recovers'],avoid:'Gap days above 1%, earnings weeks.'}],
+ models:[
+  {_id:'dm0',n:'London sweep + FVG',tf:'15M entry / 4H bias',as:'XAUUSD, GBPUSD, EURUSD',st:{tr:38,w:.58,r:1.7,pl:1240},ck:['4H bias is clear (bullish or bearish)','Asian high or low swept','Displacement candle after the sweep','FVG left behind, not yet filled','Stop beyond the sweep, risk inside max risk per trade','In London session window']},
+  {_id:'dm1',n:'Order block retest',tf:'1H entry / Daily bias',as:'EURUSD, US100',st:{tr:21,w:.48,r:2.1,pl:610},ck:['Daily level marked and price is at it','OB has an imbalance after it','Retest on lower timeframe shows a shift in structure','Stop under the OB','At least 2R to the next level']},
+  {_id:'dm2',n:'NY open reversal',tf:'5M entry',as:'US100, XAUUSD',st:{tr:14,w:.36,r:1.4,pl:-220},ck:['Wait for the first 15M candle to close','Price at a marked level','News checked','Risk halved on gap days']},
+  {_id:'dm3',n:'Breaker block',tf:'15M entry / 1H bias',as:'XAUUSD',st:{tr:9,w:.67,r:1.9,pl:540},ck:['1H structure broken','Old OB now acts as breaker','Entry at breaker, stop beyond it']}]
+};
+const PB={live:{sub:'overview',open:null,lo:null,lt:null,lchk:{},tick:{}},demo:{sub:'overview',open:'ds0',lo:'dl0',lt:'dl1',lchk:{dl1:[true,true,true,true,false]},tick:{dm0:[true,true,true,false,false,true]}}};
+const csv=s=>String(s||'').split(',').map(x=>x.trim()).filter(Boolean);
+const arr=a=>Array.isArray(a)?a:[];
+function pbSrc(demo){
+  if(demo)return {lvl:DEMO.lvl,notes:DEMO.notes,strats:DEMO.strats,models:DEMO.models,g:DEMO.g};
+  const by=(a,b)=>(a.at||0)-(b.at||0)||String(a.n||a.asset||'').localeCompare(String(b.n||b.asset||''));
+  return {lvl:lvltypes.slice().sort(by),notes:assetnotes.slice().sort(by),strats:strategies.slice().sort(by),models:emodels.slice().sort(by),g:arr(SET.gRules)};
+}
+function emStats(m,demo){
+  if(demo)return m.st;
+  const ts=journal.filter(t=>t.model===m.n);if(!ts.length)return {tr:0,w:0,r:0,pl:0};
+  const c=ts.map(jcalc);return {tr:ts.length,w:c.filter(x=>x.pnl>0).length/ts.length,r:sum(c,x=>x.r)/ts.length,pl:sum(c,x=>x.pnl)}
+}
+const pbA=(mode,a,v)=>`data-pb="${mode}" data-pba="${a}"${v!=null?` data-pbv="${esc(v)}"`:''}`;
+const pbAdd=(mode,kind)=>mode==='demo'?'data-demo="1"':`data-add="${kind}"`;
+const pbEdit=(mode,kind,id)=>mode==='demo'?`<button class="edit" data-demo="1" type="button" aria-label="Edit">✎</button>`:editBtn(kind,id);
+const gradePill=p=>`<span class="pill ${p==='A'?'p-good':p==='B'?'p-info':'p-warn'}">${esc(p||'B')} grade</span>`;
+const bullets=(l,cls)=>arr(l).length?`<${cls==='n'?'ol':'ul'} class="pts ${cls||''}">${arr(l).map(x=>`<li>${esc(x)}</li>`).join('')}</${cls==='n'?'ol':'ul'}>`:'<p class="note" style="margin:0">Nothing added yet.</p>';
+function fileStrip(kind,ref){
+  const fl=files.filter(f=>f.kind===kind&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
+  return `<div class="strip">${fl.map(f=>`<div class="thumb">${f.mime==='application/pdf'?`<button class="iconbtn" data-fopen="${f._id}" type="button">📄 ${esc(f.name)}</button>`:`<img src="${f.data}" data-fopen="${f._id}" title="Click to open full size" alt="${esc(f.name)}">`}<button class="x" data-fdel="${f._id}" type="button" aria-label="Delete">✕</button></div>`).join('')}<label class="iconbtn upl sm">＋ Screenshot<input type="file" accept="image/*,application/pdf" multiple hidden data-up="${kind}:${ref}"></label></div><div class="note">Up to ${FILE_CAPS[kind]||5} files. Images are shrunk to fit, PDFs must be under 650 KB.</div>`
+}
+function pbHead(mode,s){
+  const P=PB[mode],demo=mode==='demo';
+  const subs=[['overview','Overview'],['levels','Levels & zones',s.lvl.length],['notes','Asset notes',s.notes.length],['strats','Strategies',s.strats.length],['models','Entry models',s.models.length]];
+  return `<div class="head"><div><h2>${demo?'Playbook demo':'Playbook'}</h2><p>${demo?'The same layout filled with example data. Nothing here is saved.':'Your levels, asset rules, strategies and entry models in one place'}</p></div><span class="sp"></span><div class="seg" role="group" aria-label="Playbook view">${subs.map(([k,l,n])=>`<button type="button" ${pbA(mode,'sub',k)} aria-pressed="${P.sub===k}">${l}${n!=null?`<i class="bd">${n}</i>`:''}</button>`).join('')}</div></div>${demo?'<div class="banner" style="margin-top:12px;background:var(--info-bg);color:var(--accent)">Example data, so you can see how it works. Your own entries go in the <b>Playbook</b> tab.</div>':''}`
+}
+function pbGlobalRules(mode,s,limit){
+  const demo=mode==='demo',g=limit?s.g.slice(0,limit):s.g;
+  return `<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">Rules for every level</h3><span class="sp"></span>${limit?`<button class="iconbtn" ${pbA(mode,'sub','levels')} type="button">Open Levels &amp; zones</button>`:`<button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'gradd')} type="button">+ Add rule</button>`}</div>${g.length?`<ul class="pts" style="margin-top:10px">${g.map((r,i)=>`<li>${esc(r)}${!demo&&!limit?` <button class="x inl" ${pbA(mode,'grdel',i)} type="button" aria-label="Remove rule">✕</button>`:''}</li>`).join('')}</ul>`:'<p class="note" style="margin:10px 0 0">The important points that apply to every level, for example "a level touched twice is weak". Add your first one.</p>'}</div>`
+}
+function pbOverview(mode,s){
+  const demo=mode==='demo';
+  const withT=s.models.map(m=>({m,st:emStats(m,demo)})).filter(x=>x.st.tr>0);
+  const best=withT.slice().sort((a,b)=>b.st.r-a.st.r)[0];
+  const rows=s.models.map(m=>{const x=emStats(m,demo);return `<tr><td>${esc(m.n)}</td><td class="r num">${x.tr}</td><td class="r num">${x.tr?Math.round(x.w*100)+'%':'–'}</td><td class="r num">${x.tr?x.r.toFixed(1)+'R':'–'}</td><td class="r num ${x.pl>=0?'pos':'neg'}">${x.tr?(x.pl>=0?'+':'-')+usd(Math.abs(x.pl)):'–'}</td></tr>`}).join('');
+  return `<div class="grid">${stat('Level types',s.lvl.length,s.lvl.filter(x=>x.p==='A').length+' are A grade','var(--accent)')}${stat('Assets',s.notes.length,'each with its own notes','var(--warn)')}${stat('Strategies',s.strats.length,'linked to entry models','var(--good)')}${stat('Best entry model',best?esc(best.m.n):'–',best?Math.round(best.st.w*100)+'% win · '+best.st.r.toFixed(1)+'R average · from your Journal':'Shows once you log trades in Journal with that model','var(--good)')}</div>
+  <div class="grid two" style="margin-top:12px">${pbGlobalRules(mode,s,4)}<div class="card"><h3>Entry models, from your Journal</h3><p class="note" style="margin:0 0 8px">Win rate and R are worked out from trades you log in Journal, so there is nothing to type twice. The model name must match.</p>${s.models.length?`<div class="tablewrap"><table style="min-width:0"><thead><tr><th>Model</th><th class="r">Trades</th><th class="r">Win</th><th class="r">Avg R</th><th class="r">P/L</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="note" style="margin:0">No entry models yet. Add one in the Entry models tab.</p>`}</div></div>`
+}
+function pbLevels(mode,s){
+  const demo=mode==='demo',P=PB[mode];
+  const sel=s.lvl.find(x=>x._id===P.lt)||s.lvl[0];
+  let check='';
+  if(sel){
+    const t=P.lchk[sel._id]||[],v=arr(sel.valid),ok=v.length&&v.every((_,i)=>t[i]),miss=v.filter((_,i)=>!t[i]);
+    check=`<div class="card"><h3>Validity check</h3><p class="note" style="margin:0 0 10px">Pick the level you have marked, tick what is true. Every rule must be true to count.</p><select class="field" data-pb="${mode}" data-pbsel="lt" style="width:100%;margin-bottom:10px" aria-label="Level type">${s.lvl.map(x=>`<option value="${x._id}" ${x._id===sel._id?'selected':''}>${esc(x.n)}</option>`).join('')}</select>${v.length?v.map((c,i)=>`<label class="ck"><input type="checkbox" data-pb="${mode}" data-pblc="${i}" ${t[i]?'checked':''}> <span>${esc(c)}</span></label>`).join(''):'<p class="note">Add "valid when" rules to this level type to use the check.</p>'}${v.length?`<div class="verdict ${ok?'yes':'no'}">${ok?'✓ Valid level. Trade it as '+esc(sel.p||'B')+' grade.':'✗ Not valid yet. Missing: '+miss.map(x=>'“'+esc(x)+'”').join(', ')}</div>`:''}</div>`;
+  }
+  const cards=s.lvl.map(x=>{const open=P.lo===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span>${gradePill(x.p)}<button class="iconbtn" ${pbA(mode,'lopen',x._id)} type="button">${open?'Hide':'Show'} rules</button>${pbEdit(mode,'lvl',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>How to mark it</h4>${bullets(x.mark,'n')}</div><div><h4>Valid when (all true)</h4>${bullets(x.valid,'ok')}<h4>Invalid when</h4>${bullets(x.invalid,'bad')}</div></div>${x.note?`<div class="note" style="margin-top:10px">💡 ${esc(x.note)}</div>`:''}<h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach a good example and a bad one here (up to 5).</div>':fileStrip('lvl',x._id)}`:''}</div>`}).join('');
+  return `${pbGlobalRules(mode,s)}<div class="row" style="margin:12px 0;align-items:center"><span class="note">One card for each type of level or zone you use. Open one to see how to mark it and when it is valid.</span><span class="sp"></span><button class="primary" ${pbAdd(mode,'lvl')} type="button">+ Add level type</button></div>${s.lvl.length?`<div class="lvgrid">${check}<div>${cards}</div></div>`:`<div class="card empty"><b>No level types yet</b>Add each kind of level or zone you trade (order block, previous day high, supply zone…) with how to mark it and when it is valid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'lvl')} type="button">+ Add level type</button></div></div>`}`
+}
+function pbNotes(mode,s){
+  const demo=mode==='demo';
+  if(!s.notes.length)return `<div class="card empty"><b>No assets yet</b>Add each asset you trade, then keep its key points: best sessions, typical range, news rules, what to avoid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'anote')} type="button">+ Add asset</button></div></div>`;
+  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'anote')} type="button">+ Add asset</button></div><div class="grid two">${s.notes.map((n,ni)=>{const pts=arr(n.pts).map((p,i)=>({p,i})).sort((a,b)=>(b.p.pin?1:0)-(a.p.pin?1:0));return `<div class="card"><div class="row" style="align-items:center;margin-bottom:8px"><span class="lg" style="background:hsl(${(ni*70+30)%360} 60% 42%)">${esc((n.asset||'?')[0]).toUpperCase()}</span><div style="margin-left:10px"><h3 style="margin:0">${esc(n.asset)}</h3><div class="note">${esc(n.tags||'')}</div></div><span class="sp"></span>${pbEdit(mode,'anote',n._id)}</div>${pts.length?`<ul class="pts">${pts.map(({p,i})=>`<li>${p.pin?'<span class="pill p-warn">Pinned</span> ':''}${esc(p.t)}${demo?'':` <button class="x inl" ${pbA(mode,'ptpin',n._id+':'+i)} type="button" title="${p.pin?'Unpin':'Pin'}" aria-label="Pin">${p.pin?'📌':'📍'}</button><button class="x inl" ${pbA(mode,'ptdel',n._id+':'+i)} type="button" aria-label="Remove point">✕</button>`}</li>`).join('')}</ul>`:'<p class="note" style="margin:0">No points yet.</p>'}<div class="row" style="margin-top:10px"><input class="field" data-np="${n._id}" placeholder="Add a point about ${esc(n.asset)}…" style="flex:1"><button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'addp',n._id)} type="button">Add</button></div></div>`}).join('')}</div>`
+}
+function pbStrats(mode,s){
+  const P=PB[mode];
+  if(!s.strats.length)return `<div class="card empty"><b>No strategies yet</b>Write each strategy once: its steps, rules, and what to avoid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'strat')} type="button">+ Add strategy</button></div></div>`;
+  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'strat')} type="button">+ Add strategy</button></div>`+s.strats.map(x=>{const open=P.open===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span><div class="chips">${csv(x.m).map(m=>`<span class="pill p-info">${esc(m)}</span>`).join('')}</div><button class="iconbtn" ${pbA(mode,'open',x._id)} type="button">${open?'Hide':'Show'} details</button>${pbEdit(mode,'strat',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>Steps</h4>${bullets(x.steps,'n')}</div><div><h4>Rules</h4>${bullets(x.rules)}${x.avoid?`<h4>Avoid</h4><p style="margin:0">${esc(x.avoid)}</p>`:''}</div></div>`:''}</div>`}).join('')
+}
+function pbModels(mode,s){
+  const demo=mode==='demo',P=PB[mode];
+  if(!s.models.length)return `<div class="card empty"><b>No entry models yet</b>Add each entry model with its pre-trade checklist. Use the same name in Journal and its win rate and R appear here.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'emodel')} type="button">+ Add entry model</button></div></div>`;
+  return `<div class="row" style="margin:12px 0"><span class="note" style="align-self:center">Tick the checklist before you enter a trade. It resets when you leave the page.</span><span class="sp"></span><button class="primary" ${pbAdd(mode,'emodel')} type="button">+ Add entry model</button></div><div class="grid two">${s.models.map(m=>{const ck=arr(m.ck),t=P.tick[m._id]||[],done=ck.filter((_,i)=>t[i]).length,ok=ck.length&&done===ck.length,x=emStats(m,demo);return `<div class="card"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(m.n)}</h3><div class="note">${esc(m.tf||'')}${m.as?' · '+esc(m.as):''}</div></div><span class="sp"></span>${ck.length?`<span class="pill ${ok?'p-good':'p-warn'}">${ok?'Ready to enter':done+' of '+ck.length}</span>`:''}${pbEdit(mode,'emodel',m._id)}</div>${ck.length?`<div class="prog ${ok?'g':''}" style="margin:10px 0"><i style="width:${done/ck.length*100}%"></i></div>`:'<p class="note">Add a checklist to this model.</p>'}${ck.map((c,i)=>`<label class="ck"><input type="checkbox" data-pb="${mode}" data-pbck="${m._id}:${i}" ${t[i]?'checked':''}> <span>${esc(c)}</span></label>`).join('')}<div class="mstats"><div><span>Trades</span><b>${x.tr}</b></div><div><span>Win rate</span><b>${x.tr?Math.round(x.w*100)+'%':'–'}</b></div><div><span>Avg R</span><b>${x.tr?x.r.toFixed(1)+'R':'–'}</b></div><div><span>P/L</span><b class="${x.pl>=0?'pos':'neg'}">${x.tr?(x.pl>=0?'+':'-')+usd(Math.abs(x.pl)):'–'}</b></div></div><h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach example screenshots here (up to 5).</div>':fileStrip('em',m._id)}</div>`}).join('')}</div>`
+}
+function pbView(mode){
+  const s=pbSrc(mode==='demo'),P=PB[mode];
+  const body={overview:pbOverview,levels:pbLevels,notes:pbNotes,strats:pbStrats,models:pbModels}[P.sub](mode,s);
+  return pbHead(mode,s)+`<div style="margin-top:12px">${body}</div>`
+}
+V.playbook=()=>pbView('live');
+V['playbook-demo']=()=>pbView('demo');
+function pbAct(mode,a,v,el){
+  const P=PB[mode],live=mode==='live';
+  if(a==='sub'){P.sub=v;render();return}
+  if(a==='open'){P.open=P.open===v?null:v;render();return}
+  if(a==='lopen'){P.lo=P.lo===v?null:v;if(P.lo)P.lt=v;render();return}
+  if(!live)return;
+  if(a==='gradd'){openModal({title:'Add a rule for every level',fields:[F('t','Rule','text',0,{r:1})],vals:{},onSave:o=>{saveSet({gRules:[...arr(SET.gRules),o.t]});toast('Added')}});return}
+  if(a==='grdel'){const g=arr(SET.gRules).slice();g.splice(+v,1);saveSet({gRules:g});return}
+  const [id,i]=String(v||'').split(':');
+  if(a==='addp'){const inp=document.querySelector(`[data-np="${id}"]`),n=assetnotes.find(x=>x._id===v);if(!n||!inp||!inp.value.trim())return;upd('assetnotes',v,{pts:[...arr(n.pts),{t:inp.value.trim(),pin:0}]});return}
+  const n=assetnotes.find(x=>x._id===id);if(!n)return;
+  const pts=arr(n.pts).map(p=>Object.assign({},p));
+  if(a==='ptdel'){pts.splice(+i,1);upd('assetnotes',id,{pts})}
+  else if(a==='ptpin'){pts[+i].pin=pts[+i].pin?0:1;upd('assetnotes',id,{pts})}
+}
+function pbChange(el){
+  const mode=el.dataset.pb,P=PB[mode];
+  if(el.dataset.pbck!==undefined){const [id,i]=el.dataset.pbck.split(':');const t=(P.tick[id]||(P.tick[id]=[])).slice();t[+i]=el.checked;P.tick[id]=t;render()}
+  else if(el.dataset.pblc!==undefined){const s=pbSrc(mode==='demo'),sel=s.lvl.find(x=>x._id===P.lt)||s.lvl[0];if(!sel)return;const t=(P.lchk[sel._id]||[]).slice();t[+el.dataset.pblc]=el.checked;P.lchk[sel._id]=t;render()}
+  else if(el.dataset.pbsel==='lt'){P.lt=el.value;P.lo=el.value;render()}
+}
+
 /* ---------------- forms ---------------- */
 const lastOf=(arr,k)=>{const a=arr.slice().sort(byDate);return a.length?a[a.length-1][k]:undefined};
 const F=(k,l,t,o,x)=>Object.assign({k,l,t,o},x||{});
@@ -395,6 +514,10 @@ const KINDS={
   rule:{col:'rules',name:'firm rule',f:[F('firm','Firm','firm',0,{r:1}),F('type','Type','select',TYPES),F('model','Model','select',['',...MODELS]),F('t1','Phase 1 target %','number'),F('t2','Phase 2 target %','number'),F('daily','Daily DD %','number'),F('max','Max DD %','number',0,{r:1}),F('dd','DD type','select',['Static','Trailing']),F('split','Profit split %','number'),F('first','First payout after (days)','number'),F('cycle','Payout cycle (days)','number'),F('mind','Min trading days','number'),F('risk','Max risk per trade % (of starting balance)','number')],defaults:()=>({type:'2 Step',model:'Standard',dd:'Static',split:80,first:21,cycle:14})},
   journal:{col:'journal',name:'trade',f:[F('d','Date','date',0,{r:1}),F('pair','Pair','select',PAIRS),F('dir','Side','select',['Buy','Sell']),F('model','Entry model','select',EMODELS),F('session','Session','select',SESSIONS),F('entry','Entry price','number',0,{r:1}),F('sl','Stop loss','number',0,{r:1}),F('exit','Exit price','number',0,{r:1}),F('lots','Lots','number',0,{r:1}),F('acc','Account ID','acc'),F('note','Notes','text')],
     defaults:()=>({d:today(),pair:lastOf(journal,'pair')||'XAUUSD',dir:'Buy',model:lastOf(journal,'model')||'FVG mitigation',session:lastOf(journal,'session')||'London',acc:lastOf(journal,'acc')||''})}
+  ,lvl:{col:'lvltypes',name:'level type',f:[F('n','Name','text',0,{r:1}),F('p','Grade','select',['A','B','C']),F('tf','Timeframe','text'),F('as','Assets (comma separated)','text'),F('mark','How to mark it (one step per line)','area',0,{list:1}),F('valid','Valid when, all must be true (one per line)','area',0,{list:1}),F('invalid','Invalid when (one per line)','area',0,{list:1}),F('note','Tip or note','text')],defaults:()=>({p:'A'}),prep:(v,old)=>{if(!old)v.at=Date.now()}},
+  anote:{col:'assetnotes',name:'asset',f:[F('asset','Asset','text',0,{r:1}),F('tags','Tags (for example London · Fast)','text')],defaults:()=>({}),prep:(v,old)=>{if(!old){v.at=Date.now();v.pts=[]}}},
+  strat:{col:'strategies',name:'strategy',f:[F('n','Name','text',0,{r:1}),F('tf','Timeframes','text'),F('as','Assets (comma separated)','text'),F('m','Entry models used (comma separated)','text'),F('steps','Steps (one per line)','area',0,{list:1}),F('rules','Rules (one per line)','area',0,{list:1}),F('avoid','Avoid when','text')],defaults:()=>({}),prep:(v,old)=>{if(!old)v.at=Date.now()}},
+  emodel:{col:'emodels',name:'entry model',f:[F('n','Name (use the same name in Journal)','text',0,{r:1}),F('tf','Timeframes','text'),F('as','Assets (comma separated)','text'),F('ck','Pre-trade checklist (one item per line)','area',0,{list:1})],defaults:()=>({}),prep:(v,old)=>{if(!old)v.at=Date.now()}}
 };
 function openModal(o){
   const ov=document.createElement('div');ov.className='ov';
@@ -403,6 +526,7 @@ function openModal(o){
     if(f.t==='select'){const opts=f.o.slice();if(val!==''&&opts.map(String).indexOf(String(val))<0)opts.push(val);return `${lab}<select id="${id}">${opts.map(x=>`<option value="${esc(x)}"${String(x)===String(val)?' selected':''}>${esc(x===''?'—':x)}</option>`).join('')}</select></label>`}
     if(f.t==='firm'){const fl=firms();const isNew=val!==''&&fl.indexOf(val)<0&&false;return `${lab}<select id="${id}">${fl.map(x=>`<option value="${esc(x)}"${x===val?' selected':''}>${esc(x)}</option>`).join('')}${val===''&&!fl.length?'':''}<option value="__new">＋ Add new firm…</option></select></label><input class="field" id="${id}_new" placeholder="New firm name" hidden aria-label="New firm name">`}
     if(f.t==='acc')return `${lab}<input id="${id}" list="acclist" value="${esc(val)}" autocomplete="off"></label>`;
+    if(f.t==='area')return `${lab}<textarea id="${id}" rows="4">${esc(Array.isArray(val)?val.join('\n'):val)}</textarea></label>`;
     return `${lab}<input id="${id}" type="${f.t}" ${f.t==='number'?'step="any"':''} value="${esc(val)}"></label>`}).join('');
   ov.innerHTML=`<form class="modal" novalidate><h2>${o.title}</h2>${o.note?`<p class="note" style="margin:0">${o.note}</p>`:''}${fields}<datalist id="acclist">${accounts.map(a=>`<option value="${esc(a.id)}">`).join('')}</datalist><div class="err" id="mferr"></div><div class="row">${o.onDelete?'<button class="danger" type="button" data-del="1">Delete</button><span class="sp"></span>':''}<button class="iconbtn" type="button" data-x="1">Cancel</button><button class="primary" type="submit">Save</button></div></form>`;
   document.body.appendChild(ov);
@@ -416,6 +540,7 @@ function openModal(o){
       if(f.t==='firm'&&x==='__new'){x=$('#mf_'+f.k+'_new',ov).value.trim()}
       if(f.t==='number'||f.n)x=x===''?'':parseFloat(x);
       if(f.t==='text'||f.t==='acc')x=String(x).trim();
+      if(f.t==='area')x=f.list?String(x).split('\n').map(z=>z.trim()).filter(Boolean):String(x).trim();
       if(f.r&&(x===''||x==null||(typeof x==='number'&&isNaN(x))))bad=bad||f.l+' is required';
       out[f.k]=x});
     if(bad){$('#mferr',ov).textContent=bad;return}
@@ -425,7 +550,8 @@ function openModal(o){
 function ensureFirm(name){if(name&&firms().indexOf(name)<0||(SET.firms||[]).indexOf(name)<0){const nf=(SET.firms||[]).slice();if(nf.indexOf(name)<0)nf.push(name);if(name)saveSet({firms:nf})}}
 function openKind(kind,id){
   const K=KINDS[kind],old=id?DATAOF(K.col).find(x=>x._id===id):null;
-  openModal({title:(old?'Edit ':'Add ')+K.name,fields:K.f,vals:old?Object.assign({},old):K.defaults(),
+  const fields=kind==='journal'?K.f.map(f=>f.k==='model'?Object.assign({},f,{o:[...new Set([...emodels.map(m=>m.n),...EMODELS])]}):f):K.f;
+  openModal({title:(old?'Edit ':'Add ')+K.name,fields,vals:old?Object.assign({},old):K.defaults(),
     onSave:v=>{
       v.firm&&ensureFirm(v.firm);
       numFix(kind,v);
@@ -435,7 +561,7 @@ function openKind(kind,id){
       toast(old?'Saved':'Added')},
     onDelete:old?()=>{del(K.col,id);files.filter(f=>f.ref===id).forEach(f=>del('files',f._id));toast('Deleted')}:null});
 }
-const DATAOF=col=>({challenges,accounts,payouts,balance:balLog,rules,journal}[col]);
+const DATAOF=col=>({challenges,accounts,payouts,balance:balLog,rules,journal,lvltypes,assetnotes,strategies,emodels}[col]);
 function numFix(kind,v){['fee','ref','amt','b','bal','rate'].forEach(k=>{if(k in v&&v[k]==='')v[k]=(k==='rate'?'':0)});
   ['t1','t2','daily','max','split','first','cycle','mind','risk'].forEach(k=>{if(k in v&&v[k]==='')v[k]=0});}
 
@@ -474,6 +600,8 @@ function go(t){S.tab=t;try{if(location.hash!=='#'+t)location.hash=t}catch(e){}re
 function fromHash(){const h=(location.hash||'').slice(1);if(h&&V[h])S.tab=h}
 
 document.addEventListener('click',e=>{
+  const dm=e.target.closest('[data-demo]');if(dm){toast('This is the demo. Add your own in the Playbook tab.');return}
+  const pb=e.target.closest('[data-pba]');if(pb){pbAct(pb.dataset.pb,pb.dataset.pba,pb.dataset.pbv,pb);return}
   const t=e.target.closest('[data-tab]');if(t){go(t.dataset.tab);return}
   const ed=e.target.closest('[data-edit]');if(ed){const p=ed.dataset.edit.split(':');openKind(p[0],p[1]);return}
   const ac=e.target.closest('[data-act]');if(ac){doAct(ac.dataset.act,ac.dataset.id);return}
@@ -498,7 +626,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{const r=e.target.closest&&e.target.closest('.prow[data-n]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();r.click()}});
 document.addEventListener('change',e=>{
   const el=e.target,id=el.id,v=el.value;
-  if(id==='fy'||id==='fy2'){S.year=v;render()}else if(id==='fm'){S.month=v;render()}
+  if(el.dataset&&(el.dataset.pbck!==undefined||el.dataset.pblc!==undefined||el.dataset.pbsel)){pbChange(el)}
+  else if(id==='fy'||id==='fy2'){S.year=v;render()}else if(id==='fm'){S.month=v;render()}
   else if(id==='eqacc'){S.eqAcc=v;render()}else if(id==='ry'){S.repYear=v;render()}else if(id==='rm'){S.repMonth=v;render()}
   else if(id==='chout'){S.chOut=v;render()}else if(id==='chfirm'){S.chFirm=v;render()}
   else if(el.dataset&&el.dataset.sel){if(el.dataset.sel==='ca')S.certAcc=v;else S.certPay=v;render()}
@@ -507,7 +636,7 @@ document.addEventListener('change',e=>{
   else if(el.dataset&&el.dataset.bal){const a=accounts.find(x=>x._id===el.dataset.bal);if(a){const b=parseFloat(v);if(!isNaN(b)){upd('accounts',a._id,{bal:b,peak:Math.max(num(a.peak),b,num(a.size))});toast('Balance saved')}}}
   else if(el.dataset&&el.dataset.gy){const y=el.dataset.gy,f=el.dataset.f;saveSet({goals:{[y]:{[f]:parseFloat(v)||0}}})}
 });
-$('#addany').onclick=()=>{const m={dashboard:'payout',challenges:'challenge',accounts:'account',payouts:'payout',journal:'journal',balance:'balance',rules:'rule'};openKind(m[S.tab]||'payout')};
+$('#addany').onclick=()=>{if(S.tab==='playbook-demo'){toast('This is the demo. Add your own in the Playbook tab.');return}if(S.tab==='playbook'){openKind({overview:'lvl',levels:'lvl',notes:'anote',strats:'strat',models:'emodel'}[PB.live.sub]);return}const m={dashboard:'payout',challenges:'challenge',accounts:'account',payouts:'payout',journal:'journal',balance:'balance',rules:'rule'};openKind(m[S.tab]||'payout')};
 $('#theme').onclick=()=>{const r=document.documentElement,dark=r.getAttribute('data-theme')?r.getAttribute('data-theme')==='dark':matchMedia('(prefers-color-scheme:dark)').matches;const n=dark?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('tl-theme',n)}catch(e){}};
 try{const t=localStorage.getItem('tl-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}
 window.addEventListener('hashchange',()=>{fromHash();render()});
@@ -530,7 +659,7 @@ async function runImport(){
   }catch(e){fail(e)}
 }
 function backup(){
-  const o={exported:new Date().toISOString(),challenges:challenges.map(clean),accounts:accounts.map(clean),payouts:payouts.map(clean),balance:balLog.map(clean),rules:rules.map(clean),journal:journal.map(clean),firms:firms(),goals:SET.goals||{},files:files.map(f=>({kind:f.kind,ref:f.ref,name:f.name,mime:f.mime,data:f.data}))};
+  const o={exported:new Date().toISOString(),challenges:challenges.map(clean),accounts:accounts.map(clean),payouts:payouts.map(clean),balance:balLog.map(clean),rules:rules.map(clean),journal:journal.map(clean),firms:firms(),goals:SET.goals||{},files:files.map(f=>({kind:f.kind,ref:f.ref,name:f.name,mime:f.mime,data:f.data})),playbook:{rules:SET.gRules||[],levelTypes:lvltypes.map(clean),assets:assetnotes.map(clean),strategies:strategies.map(clean),entryModels:emodels.map(clean)}};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));a.download='trade-ledger-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
 }
 
