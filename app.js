@@ -1,7 +1,7 @@
 // Trade Ledger: prop firm tracker + journal. Data lives in your own Firestore, private to your Google account.
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,signInWithCredential,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,writeBatch} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,getDoc,addDoc,setDoc,updateDoc,deleteDoc,writeBatch} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 
 /* ---------------- constants ---------------- */
@@ -213,7 +213,7 @@ V.accounts=function(){
 };
 const sortedPay=()=>payouts.slice().sort(byDate);
 const certPick=(items,selId,key,label)=>`<div class="certpick"><label for="cs-${key}">${label}</label><select class="field" id="cs-${key}" data-sel="${key}">${items.map(it=>`<option value="${it.k}"${it.k===selId?' selected':''}>${esc(it.t)} · ${esc(it.s)}${it.b?'  ✓ uploaded':''}</option>`).join('')}</select></div>`;
-const FILE_CAPS={pass:5,lvl:5,em:5},PDF_MAX=650*1024,DATA_MAX=900000;
+const FILE_CAPS={pass:5,lvl:5,em:5,pt:3},BLOB={},BLOBREQ={},PDF_MAX=650*1024,DATA_MAX=900000;
 const readURL=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(f)});
 async function shrink(file){
   const url=await readURL(file);
@@ -242,17 +242,30 @@ async function uploadFiles(spec,list){
       }else if((f.type||'').startsWith('image/')){data=await shrink(f);mime='image/jpeg'}
       else throw new Error('Only images and PDFs can be uploaded.');
       toast('Saving '+f.name+'…');
-      const saved=await add('files',{kind,ref,name:f.name,mime,data,size:f.size,at:Date.now()});
+      const saved=await add('files',kind==='pt'?{kind,ref,name:f.name,mime,size:f.size,at:Date.now(),cap:''}:{kind,ref,name:f.name,mime,data,size:f.size,at:Date.now()});
       if(!saved)return;
+      if(kind==='pt'){await setDoc(docRef('blobs',saved.id),{data});BLOB[saved.id]=data}
       have++;ok++;
     }catch(e){toast(e.message||'Upload failed',1);return}
   }
-  if(ok)toast(ok===1?'Certificate saved':ok+' certificates saved');
+  if(ok)toast(kind==='pt'?(ok===1?'Image saved':ok+' images saved'):ok===1?'Certificate saved':ok+' certificates saved');
 }
+function delFileDoc(f){if(!f)return;del('files',f._id);if(f.kind==='pt'){del('blobs',f._id);delete BLOB[f._id]}}
+const ptOf=(id,g)=>files.filter(f=>f.kind==='pt'&&String(f.ref).startsWith(id+'|'+(g?g+'|':'')));
+function ptRemap(id,g,oldA,newA){
+  oldA=arr(oldA);newA=arr(newA);const fl=ptOf(id,g);if(!fl.length)return;
+  const taken=new Set(),map={};
+  oldA.forEach((t,i)=>{if(newA[i]===t&&!taken.has(i)){map[i]=i;taken.add(i)}});
+  oldA.forEach((t,i)=>{if(map[i]!=null)return;const j=newA.findIndex((x,jj)=>x===t&&!taken.has(jj));if(j>=0){map[i]=j;taken.add(j)}});
+  oldA.forEach((t,i)=>{if(map[i]!=null)return;if(i<newA.length&&!taken.has(i)){map[i]=i;taken.add(i)}});
+  fl.forEach(f=>{const i=+String(f.ref).split('|')[2],j=map[i];if(j==null)delFileDoc(f);else if(j!==i)upd('files',f._id,{ref:id+'|'+g+'|'+j})})
+}
+function ptShift(id,g,k){ptOf(id,g).forEach(f=>{const i=+String(f.ref).split('|')[2];if(i===k)delFileDoc(f);else if(i>k)upd('files',f._id,{ref:id+'|'+g+'|'+(i-1)})})}
 function openFile(id){
   const f=files.find(x=>x._id===id);if(!f)return;
   const w=window.open('','_blank');
-  fetch(f.data).then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);if(w)w.location.href=u;else{const a=document.createElement('a');a.href=u;a.target='_blank';a.download=f.name;document.body.appendChild(a);a.click();a.remove()}}).catch(()=>{if(w)w.close();toast('Could not open the file',1)});
+  const src=f.data?Promise.resolve(f.data):BLOB[id]?Promise.resolve(BLOB[id]):getDoc(docRef('blobs',id)).then(x=>{const d=x.data();if(!d)throw new Error('missing');BLOB[id]=d.data;return d.data});
+  src.then(d=>fetch(d)).then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);if(w)w.location.href=u;else{const a=document.createElement('a');a.href=u;a.target='_blank';a.download=f.name;document.body.appendChild(a);a.click();a.remove()}}).catch(()=>{if(w)w.close();toast('Could not open the file',1)});
 }
 function fileStage(kind,ref,title,sub){
   const fl=files.filter(f=>f.kind===kind&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
@@ -404,7 +417,7 @@ const DEMO={
   {_id:'dm2',n:'NY open reversal',tf:'5M entry',as:'US100, XAUUSD',st:{tr:14,w:.36,r:1.4,pl:-220},ck:['Wait for the first 15M candle to close','Price at a marked level','News checked','Risk halved on gap days']},
   {_id:'dm3',n:'Breaker block',tf:'15M entry / 1H bias',as:'XAUUSD',st:{tr:9,w:.67,r:1.9,pl:540},ck:['1H structure broken','Old OB now acts as breaker','Entry at breaker, stop beyond it']}]
 };
-const PB={live:{sub:'overview',open:null,lo:null,lt:null,lchk:{},tick:{}},demo:{sub:'overview',open:'ds0',lo:'dl0',lt:'dl1',lchk:{dl1:[true,true,true,true,false]},tick:{dm0:[true,true,true,false,false,true]}}};
+const PB={live:{sub:'overview',open:null,lo:null,lt:null,lchk:{},tick:{},pt:{}},demo:{sub:'overview',open:'ds0',lo:'dl0',lt:'dl1',lchk:{dl1:[true,true,true,true,false]},tick:{dm0:[true,true,true,false,false,true]},pt:{'dl0|mark|0':1}}};
 const csv=s=>String(s||'').split(',').map(x=>x.trim()).filter(Boolean);
 const arr=a=>Array.isArray(a)?a:[];
 function pbSrc(demo){
@@ -421,7 +434,26 @@ const pbA=(mode,a,v)=>`data-pb="${mode}" data-pba="${a}"${v!=null?` data-pbv="${
 const pbAdd=(mode,kind)=>mode==='demo'?'data-demo="1"':`data-add="${kind}"`;
 const pbEdit=(mode,kind,id)=>mode==='demo'?`<button class="edit" data-demo="1" type="button" aria-label="Edit">✎</button>`:editBtn(kind,id);
 const gradePill=p=>`<span class="pill ${p==='A'?'p-good':p==='B'?'p-info':'p-warn'}">${esc(p||'B')} grade</span>`;
-const bullets=(l,cls)=>arr(l).length?`<${cls==='n'?'ol':'ul'} class="pts ${cls||''}">${arr(l).map(x=>`<li>${esc(x)}</li>`).join('')}</${cls==='n'?'ol':'ul'}>`:'<p class="note" style="margin:0">Nothing added yet.</p>';
+const DEMOSRC={};
+function demoSvg(kind){let x=20,p=[];const cs=[[92,70],[88,74],[76,96],[60,84],[50,66],[58,42],[40,24],[28,38],[22,30],[18,50]];cs.forEach(([o,cl])=>{const up=cl<o,col=up?'#1f9d63':'#d64545';p.push(`<rect x="${x}" y="${Math.min(o,cl)}" width="14" height="${Math.abs(o-cl)||2}" fill="${col}"/><line x1="${x+7}" x2="${x+7}" y1="${Math.min(o,cl)-8}" y2="${Math.max(o,cl)+8}" stroke="${col}"/>`);x+=26});
+ const z=kind==='ob'?'<rect x="70" y="64" width="210" height="22" fill="#3b5bfd" opacity=".18"/><text x="76" y="79" font-size="11" fill="#3b5bfd" font-family="sans-serif">Order block</text>':'<rect x="120" y="30" width="160" height="18" fill="#f5a524" opacity=".25"/><text x="126" y="43" font-size="11" fill="#b36b00" font-family="sans-serif">Asian high swept</text>';
+ return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="130" viewBox="0 0 300 130"><rect width="300" height="130" fill="#fff"/>${z}${p.join('')}<text x="8" y="122" font-size="9" fill="#999" font-family="sans-serif">Example chart</text></svg>`)}
+const DEMOIMG={'dl0|mark|0':[{src:demoSvg('ob'),cap:'Displacement that broke the swing high'}],'dl1|valid|2':[{src:demoSvg('ob'),cap:'Unmitigated: first touch only'},{src:demoSvg('sw'),cap:'Already mitigated, skip this one'}],'ds0|steps|1':[{src:demoSvg('sw'),cap:'Asian high swept in London'}]};
+const ptFiles=(mode,ref)=>mode==='demo'?(DEMOIMG[ref]||[]).map((x,i)=>{const id='dm_'+ref+'_'+i;DEMOSRC[id]=x.src;return {_id:id,src:x.src,cap:x.cap,mime:'image/svg+xml'}}):files.filter(f=>f.kind==='pt'&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
+function ptClip(mode,ref){const n=ptFiles(mode,ref).length,o=PB[mode].pt[ref];return `<button class="clip ${n?'has':'faint'} ${o?'on':''}" ${pbA(mode,'pt',ref)} type="button" title="${n?n+' image'+(n>1?'s':''):'Add an image to this point'}" aria-label="Images for this point">📎${n?' '+n:''}</button>`}
+function ptTray(mode,ref){
+  if(!PB[mode].pt[ref])return '';
+  const fl=ptFiles(mode,ref),live=mode==='live';
+  const th=fl.map(f=>{const src=f.src||BLOB[f._id];
+    const img=!src?'<div class="ph">Loading…</div>':f.mime==='application/pdf'?`<button class="iconbtn" data-fopen="${f._id}" type="button">📄 ${esc(f.name)}</button>`:`<img src="${src}" ${live?`data-fopen="${f._id}"`:`data-demoview="${f._id}"`} title="Click for full size" alt="${esc(f.cap||f.name||'Image')}">`;
+    return `<div class="ptf"><div class="thumb">${img}${live?`<button class="x" data-fdel="${f._id}" type="button" aria-label="Delete image">✕</button>`:''}</div>${live?`<input class="field cap" data-fcap="${f._id}" value="${esc(f.cap||'')}" placeholder="Short note (optional)" maxlength="140" aria-label="Caption">`:`<div class="capt">${esc(f.cap||'')}</div>`}</div>`}).join('');
+  return `<div class="tray"><div class="strip">${th}${fl.length<3?(live?`<label class="iconbtn upl sm">＋ Add image<input type="file" accept="image/*,application/pdf" multiple hidden data-up="pt:${esc(ref)}"></label>`:`<button class="iconbtn upl sm" data-demo="1" type="button">＋ Add image</button>`):''}</div>${fl.length?'':'<div class="note">No images on this point yet. Up to 3.</div>'}</div>`
+}
+function pbLoadBlobs(){
+  Object.keys(PB.live.pt).filter(r=>PB.live.pt[r]).forEach(ref=>files.filter(f=>f.kind==='pt'&&f.ref===ref&&f.mime!=='application/pdf'&&!BLOB[f._id]&&!BLOBREQ[f._id]).forEach(f=>{
+    BLOBREQ[f._id]=1;getDoc(docRef('blobs',f._id)).then(x=>{const d=x.data();if(d&&d.data){BLOB[f._id]=d.data;delete BLOBREQ[f._id];render()}else delete BLOBREQ[f._id]}).catch(()=>{delete BLOBREQ[f._id]})}))
+}
+const bullets=(l,cls,m,id,g)=>{const tag=cls==='n'?'ol':'ul';return arr(l).length?`<${tag} class="pts ${cls||''}">${arr(l).map((x,i)=>{const ref=id?id+'|'+g+'|'+i:'';return `<li>${esc(x)}${ref?' '+ptClip(m,ref)+ptTray(m,ref):''}</li>`}).join('')}</${tag}>`:'<p class="note" style="margin:0">Nothing added yet.</p>'};
 function fileStrip(kind,ref){
   const fl=files.filter(f=>f.kind===kind&&f.ref===ref).sort((a,b)=>(a.at||0)-(b.at||0));
   return `<div class="strip">${fl.map(f=>`<div class="thumb">${f.mime==='application/pdf'?`<button class="iconbtn" data-fopen="${f._id}" type="button">📄 ${esc(f.name)}</button>`:`<img src="${f.data}" data-fopen="${f._id}" title="Click to open full size" alt="${esc(f.name)}">`}<button class="x" data-fdel="${f._id}" type="button" aria-label="Delete">✕</button></div>`).join('')}<label class="iconbtn upl sm">＋ Screenshot<input type="file" accept="image/*,application/pdf" multiple hidden data-up="${kind}:${ref}"></label></div><div class="note">Up to ${FILE_CAPS[kind]||5} files. Images are shrunk to fit, PDFs must be under 650 KB.</div>`
@@ -433,7 +465,7 @@ function pbHead(mode,s){
 }
 function pbGlobalRules(mode,s,limit){
   const demo=mode==='demo',g=limit?s.g.slice(0,limit):s.g;
-  return `<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">Rules for every level</h3><span class="sp"></span>${limit?`<button class="iconbtn" ${pbA(mode,'sub','levels')} type="button">Open Levels &amp; zones</button>`:`<button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'gradd')} type="button">+ Add rule</button>`}</div>${g.length?`<ul class="pts" style="margin-top:10px">${g.map((r,i)=>`<li>${esc(r)}${!demo&&!limit?` <button class="x inl" ${pbA(mode,'grdel',i)} type="button" aria-label="Remove rule">✕</button>`:''}</li>`).join('')}</ul>`:'<p class="note" style="margin:10px 0 0">The important points that apply to every level, for example "a level touched twice is weak". Add your first one.</p>'}</div>`
+  return `<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">Rules for every level</h3><span class="sp"></span>${limit?`<button class="iconbtn" ${pbA(mode,'sub','levels')} type="button">Open Levels &amp; zones</button>`:`<button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'gradd')} type="button">+ Add rule</button>`}</div>${g.length?`<ul class="pts" style="margin-top:10px">${g.map((r,i)=>`<li>${esc(r)}${limit?'':' '+ptClip(mode,'g|g|'+i)}${!demo&&!limit?` <button class="x inl" ${pbA(mode,'grdel',i)} type="button" aria-label="Remove rule">✕</button>`:''}${limit?'':ptTray(mode,'g|g|'+i)}</li>`).join('')}</ul>`:'<p class="note" style="margin:10px 0 0">The important points that apply to every level, for example "a level touched twice is weak". Add your first one.</p>'}</div>`
 }
 function pbOverview(mode,s){
   const demo=mode==='demo';
@@ -451,47 +483,49 @@ function pbLevels(mode,s){
     const t=P.lchk[sel._id]||[],v=arr(sel.valid),ok=v.length&&v.every((_,i)=>t[i]),miss=v.filter((_,i)=>!t[i]);
     check=`<div class="card"><h3>Validity check</h3><p class="note" style="margin:0 0 10px">Pick the level you have marked, tick what is true. Every rule must be true to count.</p><select class="field" data-pb="${mode}" data-pbsel="lt" style="width:100%;margin-bottom:10px" aria-label="Level type">${s.lvl.map(x=>`<option value="${x._id}" ${x._id===sel._id?'selected':''}>${esc(x.n)}</option>`).join('')}</select>${v.length?v.map((c,i)=>`<label class="ck"><input type="checkbox" data-pb="${mode}" data-pblc="${i}" ${t[i]?'checked':''}> <span>${esc(c)}</span></label>`).join(''):'<p class="note">Add "valid when" rules to this level type to use the check.</p>'}${v.length?`<div class="verdict ${ok?'yes':'no'}">${ok?'✓ Valid level. Trade it as '+esc(sel.p||'B')+' grade.':'✗ Not valid yet. Missing: '+miss.map(x=>'“'+esc(x)+'”').join(', ')}</div>`:''}</div>`;
   }
-  const cards=s.lvl.map(x=>{const open=P.lo===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span>${gradePill(x.p)}<button class="iconbtn" ${pbA(mode,'lopen',x._id)} type="button">${open?'Hide':'Show'} rules</button>${pbEdit(mode,'lvl',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>How to mark it</h4>${bullets(x.mark,'n')}</div><div><h4>Valid when (all true)</h4>${bullets(x.valid,'ok')}<h4>Invalid when</h4>${bullets(x.invalid,'bad')}</div></div>${x.note?`<div class="note" style="margin-top:10px">💡 ${esc(x.note)}</div>`:''}<h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach a good example and a bad one here (up to 5).</div>':fileStrip('lvl',x._id)}`:''}</div>`}).join('');
+  const cards=s.lvl.map(x=>{const open=P.lo===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span>${gradePill(x.p)}<button class="iconbtn" ${pbA(mode,'lopen',x._id)} type="button">${open?'Hide':'Show'} rules</button>${pbEdit(mode,'lvl',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>How to mark it</h4>${bullets(x.mark,'n',mode,x._id,'mark')}</div><div><h4>Valid when (all true)</h4>${bullets(x.valid,'ok',mode,x._id,'valid')}<h4>Invalid when</h4>${bullets(x.invalid,'bad',mode,x._id,'invalid')}</div></div>${x.note?`<div class="note" style="margin-top:10px">💡 ${esc(x.note)}</div>`:''}<h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach a good example and a bad one here (up to 5).</div>':fileStrip('lvl',x._id)}`:''}</div>`}).join('');
   return `${pbGlobalRules(mode,s)}<div class="row" style="margin:12px 0;align-items:center"><span class="note">One card for each type of level or zone you use. Open one to see how to mark it and when it is valid.</span><span class="sp"></span><button class="primary" ${pbAdd(mode,'lvl')} type="button">+ Add level type</button></div>${s.lvl.length?`<div class="lvgrid">${check}<div>${cards}</div></div>`:`<div class="card empty"><b>No level types yet</b>Add each kind of level or zone you trade (order block, previous day high, supply zone…) with how to mark it and when it is valid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'lvl')} type="button">+ Add level type</button></div></div>`}`
 }
 function pbNotes(mode,s){
   const demo=mode==='demo';
   if(!s.notes.length)return `<div class="card empty"><b>No assets yet</b>Add each asset you trade, then keep its key points: best sessions, typical range, news rules, what to avoid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'anote')} type="button">+ Add asset</button></div></div>`;
-  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'anote')} type="button">+ Add asset</button></div><div class="grid two">${s.notes.map((n,ni)=>{const pts=arr(n.pts).map((p,i)=>({p,i})).sort((a,b)=>(b.p.pin?1:0)-(a.p.pin?1:0));return `<div class="card"><div class="row" style="align-items:center;margin-bottom:8px"><span class="lg" style="background:hsl(${(ni*70+30)%360} 60% 42%)">${esc((n.asset||'?')[0]).toUpperCase()}</span><div style="margin-left:10px"><h3 style="margin:0">${esc(n.asset)}</h3><div class="note">${esc(n.tags||'')}</div></div><span class="sp"></span>${pbEdit(mode,'anote',n._id)}</div>${pts.length?`<ul class="pts">${pts.map(({p,i})=>`<li>${p.pin?'<span class="pill p-warn">Pinned</span> ':''}${esc(p.t)}${demo?'':` <button class="x inl" ${pbA(mode,'ptpin',n._id+':'+i)} type="button" title="${p.pin?'Unpin':'Pin'}" aria-label="Pin">${p.pin?'📌':'📍'}</button><button class="x inl" ${pbA(mode,'ptdel',n._id+':'+i)} type="button" aria-label="Remove point">✕</button>`}</li>`).join('')}</ul>`:'<p class="note" style="margin:0">No points yet.</p>'}<div class="row" style="margin-top:10px"><input class="field" data-np="${n._id}" placeholder="Add a point about ${esc(n.asset)}…" style="flex:1"><button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'addp',n._id)} type="button">Add</button></div></div>`}).join('')}</div>`
+  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'anote')} type="button">+ Add asset</button></div><div class="grid two">${s.notes.map((n,ni)=>{const pts=arr(n.pts).map((p,i)=>({p,i})).sort((a,b)=>(b.p.pin?1:0)-(a.p.pin?1:0));return `<div class="card"><div class="row" style="align-items:center;margin-bottom:8px"><span class="lg" style="background:hsl(${(ni*70+30)%360} 60% 42%)">${esc((n.asset||'?')[0]).toUpperCase()}</span><div style="margin-left:10px"><h3 style="margin:0">${esc(n.asset)}</h3><div class="note">${esc(n.tags||'')}</div></div><span class="sp"></span>${pbEdit(mode,'anote',n._id)}</div>${pts.length?`<ul class="pts">${pts.map(({p,i})=>`<li>${p.pin?'<span class="pill p-warn">Pinned</span> ':''}${esc(p.t)} ${ptClip(mode,n._id+'|p|'+i)}${demo?'':` <button class="x inl" ${pbA(mode,'ptpin',n._id+':'+i)} type="button" title="${p.pin?'Unpin':'Pin'}" aria-label="Pin">${p.pin?'📌':'📍'}</button><button class="x inl" ${pbA(mode,'ptdel',n._id+':'+i)} type="button" aria-label="Remove point">✕</button>`}${ptTray(mode,n._id+'|p|'+i)}</li>`).join('')}</ul>`:'<p class="note" style="margin:0">No points yet.</p>'}<div class="row" style="margin-top:10px"><input class="field" data-np="${n._id}" placeholder="Add a point about ${esc(n.asset)}…" style="flex:1"><button class="iconbtn" ${demo?'data-demo="1"':pbA(mode,'addp',n._id)} type="button">Add</button></div></div>`}).join('')}</div>`
 }
 function pbStrats(mode,s){
   const P=PB[mode];
   if(!s.strats.length)return `<div class="card empty"><b>No strategies yet</b>Write each strategy once: its steps, rules, and what to avoid.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'strat')} type="button">+ Add strategy</button></div></div>`;
-  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'strat')} type="button">+ Add strategy</button></div>`+s.strats.map(x=>{const open=P.open===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span><div class="chips">${csv(x.m).map(m=>`<span class="pill p-info">${esc(m)}</span>`).join('')}</div><button class="iconbtn" ${pbA(mode,'open',x._id)} type="button">${open?'Hide':'Show'} details</button>${pbEdit(mode,'strat',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>Steps</h4>${bullets(x.steps,'n')}</div><div><h4>Rules</h4>${bullets(x.rules)}${x.avoid?`<h4>Avoid</h4><p style="margin:0">${esc(x.avoid)}</p>`:''}</div></div>`:''}</div>`}).join('')
+  return `<div class="row" style="margin:12px 0"><span class="sp"></span><button class="primary" ${pbAdd(mode,'strat')} type="button">+ Add strategy</button></div>`+s.strats.map(x=>{const open=P.open===x._id;return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(x.n)}</h3><div class="note">${esc(x.tf||'')}${x.as?' · '+esc(x.as):''}</div></div><span class="sp"></span><div class="chips">${csv(x.m).map(m=>`<span class="pill p-info">${esc(m)}</span>`).join('')}</div><button class="iconbtn" ${pbA(mode,'open',x._id)} type="button">${open?'Hide':'Show'} details</button>${pbEdit(mode,'strat',x._id)}</div>${open?`<div class="grid two" style="margin-top:12px"><div><h4>Steps</h4>${bullets(x.steps,'n',mode,x._id,'steps')}</div><div><h4>Rules</h4>${bullets(x.rules,'',mode,x._id,'rules')}${x.avoid?`<h4>Avoid</h4><p style="margin:0">${esc(x.avoid)}</p>`:''}</div></div>`:''}</div>`}).join('')
 }
 function pbModels(mode,s){
   const demo=mode==='demo',P=PB[mode];
   if(!s.models.length)return `<div class="card empty"><b>No entry models yet</b>Add each entry model with its pre-trade checklist. Use the same name in Journal and its win rate and R appear here.<div style="margin-top:12px"><button class="primary" ${pbAdd(mode,'emodel')} type="button">+ Add entry model</button></div></div>`;
-  return `<div class="row" style="margin:12px 0"><span class="note" style="align-self:center">Tick the checklist before you enter a trade. It resets when you leave the page.</span><span class="sp"></span><button class="primary" ${pbAdd(mode,'emodel')} type="button">+ Add entry model</button></div><div class="grid two">${s.models.map(m=>{const ck=arr(m.ck),t=P.tick[m._id]||[],done=ck.filter((_,i)=>t[i]).length,ok=ck.length&&done===ck.length,x=emStats(m,demo);return `<div class="card"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(m.n)}</h3><div class="note">${esc(m.tf||'')}${m.as?' · '+esc(m.as):''}</div></div><span class="sp"></span>${ck.length?`<span class="pill ${ok?'p-good':'p-warn'}">${ok?'Ready to enter':done+' of '+ck.length}</span>`:''}${pbEdit(mode,'emodel',m._id)}</div>${ck.length?`<div class="prog ${ok?'g':''}" style="margin:10px 0"><i style="width:${done/ck.length*100}%"></i></div>`:'<p class="note">Add a checklist to this model.</p>'}${ck.map((c,i)=>`<label class="ck"><input type="checkbox" data-pb="${mode}" data-pbck="${m._id}:${i}" ${t[i]?'checked':''}> <span>${esc(c)}</span></label>`).join('')}<div class="mstats"><div><span>Trades</span><b>${x.tr}</b></div><div><span>Win rate</span><b>${x.tr?Math.round(x.w*100)+'%':'–'}</b></div><div><span>Avg R</span><b>${x.tr?x.r.toFixed(1)+'R':'–'}</b></div><div><span>P/L</span><b class="${x.pl>=0?'pos':'neg'}">${x.tr?(x.pl>=0?'+':'-')+usd(Math.abs(x.pl)):'–'}</b></div></div><h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach example screenshots here (up to 5).</div>':fileStrip('em',m._id)}</div>`}).join('')}</div>`
+  return `<div class="row" style="margin:12px 0"><span class="note" style="align-self:center">Tick the checklist before you enter a trade. It resets when you leave the page.</span><span class="sp"></span><button class="primary" ${pbAdd(mode,'emodel')} type="button">+ Add entry model</button></div><div class="grid two">${s.models.map(m=>{const ck=arr(m.ck),t=P.tick[m._id]||[],done=ck.filter((_,i)=>t[i]).length,ok=ck.length&&done===ck.length,x=emStats(m,demo);return `<div class="card"><div class="row" style="align-items:center"><div><h3 style="margin:0">${esc(m.n)}</h3><div class="note">${esc(m.tf||'')}${m.as?' · '+esc(m.as):''}</div></div><span class="sp"></span>${ck.length?`<span class="pill ${ok?'p-good':'p-warn'}">${ok?'Ready to enter':done+' of '+ck.length}</span>`:''}${pbEdit(mode,'emodel',m._id)}</div>${ck.length?`<div class="prog ${ok?'g':''}" style="margin:10px 0"><i style="width:${done/ck.length*100}%"></i></div>`:'<p class="note">Add a checklist to this model.</p>'}${ck.map((c,i)=>`<div class="ckrow"><label class="ck"><input type="checkbox" data-pb="${mode}" data-pbck="${m._id}:${i}" ${t[i]?'checked':''}> <span>${esc(c)}</span></label>${ptClip(mode,m._id+'|ck|'+i)}</div>${ptTray(mode,m._id+'|ck|'+i)}`).join('')}<div class="mstats"><div><span>Trades</span><b>${x.tr}</b></div><div><span>Win rate</span><b>${x.tr?Math.round(x.w*100)+'%':'–'}</b></div><div><span>Avg R</span><b>${x.tr?x.r.toFixed(1)+'R':'–'}</b></div><div><span>P/L</span><b class="${x.pl>=0?'pos':'neg'}">${x.tr?(x.pl>=0?'+':'-')+usd(Math.abs(x.pl)):'–'}</b></div></div><h4>Example screenshots</h4>${demo?'<div class="note">📎 In your own Playbook you attach example screenshots here (up to 5).</div>':fileStrip('em',m._id)}</div>`}).join('')}</div>`
 }
 function pbView(mode){
   const s=pbSrc(mode==='demo'),P=PB[mode];
   const body={overview:pbOverview,levels:pbLevels,notes:pbNotes,strats:pbStrats,models:pbModels}[P.sub](mode,s);
   return pbHead(mode,s)+`<div style="margin-top:12px">${body}</div>`
 }
-V.playbook=()=>pbView('live');
+V.playbook=()=>{const h=pbView('live');setTimeout(pbLoadBlobs,0);return h};
 V['playbook-demo']=()=>pbView('demo');
 function pbAct(mode,a,v,el){
   const P=PB[mode],live=mode==='live';
   if(a==='sub'){P.sub=v;render();return}
+  if(a==='pt'){P.pt[v]=!P.pt[v];render();return}
   if(a==='open'){P.open=P.open===v?null:v;render();return}
   if(a==='lopen'){P.lo=P.lo===v?null:v;if(P.lo)P.lt=v;render();return}
   if(!live)return;
   if(a==='gradd'){openModal({title:'Add a rule for every level',fields:[F('t','Rule','text',0,{r:1})],vals:{},onSave:o=>{saveSet({gRules:[...arr(SET.gRules),o.t]});toast('Added')}});return}
-  if(a==='grdel'){const g=arr(SET.gRules).slice();g.splice(+v,1);saveSet({gRules:g});return}
+  if(a==='grdel'){const g=arr(SET.gRules).slice();g.splice(+v,1);saveSet({gRules:g});ptShift('g','g',+v);return}
   const [id,i]=String(v||'').split(':');
   if(a==='addp'){const inp=document.querySelector(`[data-np="${id}"]`),n=assetnotes.find(x=>x._id===v);if(!n||!inp||!inp.value.trim())return;upd('assetnotes',v,{pts:[...arr(n.pts),{t:inp.value.trim(),pin:0}]});return}
   const n=assetnotes.find(x=>x._id===id);if(!n)return;
   const pts=arr(n.pts).map(p=>Object.assign({},p));
-  if(a==='ptdel'){pts.splice(+i,1);upd('assetnotes',id,{pts})}
+  if(a==='ptdel'){pts.splice(+i,1);upd('assetnotes',id,{pts});ptShift(id,'p',+i)}
   else if(a==='ptpin'){pts[+i].pin=pts[+i].pin?0:1;upd('assetnotes',id,{pts})}
 }
 function pbChange(el){
+  if(el.dataset.fcap!==undefined){upd('files',el.dataset.fcap,{cap:el.value.trim()});return}
   const mode=el.dataset.pb,P=PB[mode];
   if(el.dataset.pbck!==undefined){const [id,i]=el.dataset.pbck.split(':');const t=(P.tick[id]||(P.tick[id]=[])).slice();t[+i]=el.checked;P.tick[id]=t;render()}
   else if(el.dataset.pblc!==undefined){const s=pbSrc(mode==='demo'),sel=s.lvl.find(x=>x._id===P.lt)||s.lvl[0];if(!sel)return;const t=(P.lchk[sel._id]||[]).slice();t[+el.dataset.pblc]=el.checked;P.lchk[sel._id]=t;render()}
@@ -556,10 +590,10 @@ function openKind(kind,id){
       v.firm&&ensureFirm(v.firm);
       numFix(kind,v);
       if(K.prep)K.prep(v,old);
-      if(old){upd(K.col,id,v);if(K.after)K.after(Object.assign({_id:id},v))}
+      if(old){({lvl:['mark','valid','invalid'],strat:['steps','rules'],emodel:['ck']}[kind]||[]).forEach(g=>ptRemap(id,g,old[g],v[g]));upd(K.col,id,v);if(K.after)K.after(Object.assign({_id:id},v))}
       else{add(K.col,v);if(K.after)K.after(v)}
       toast(old?'Saved':'Added')},
-    onDelete:old?()=>{del(K.col,id);files.filter(f=>f.ref===id).forEach(f=>del('files',f._id));toast('Deleted')}:null});
+    onDelete:old?()=>{del(K.col,id);files.filter(f=>f.ref===id||String(f.ref).startsWith(id+'|')).forEach(delFileDoc);toast('Deleted')}:null});
 }
 const DATAOF=col=>({challenges,accounts,payouts,balance:balLog,rules,journal,lvltypes,assetnotes,strategies,emodels}[col]);
 function numFix(kind,v){['fee','ref','amt','b','bal','rate'].forEach(k=>{if(k in v&&v[k]==='')v[k]=(k==='rate'?'':0)});
@@ -600,6 +634,7 @@ function go(t){S.tab=t;try{if(location.hash!=='#'+t)location.hash=t}catch(e){}re
 function fromHash(){const h=(location.hash||'').slice(1);if(h&&V[h])S.tab=h}
 
 document.addEventListener('click',e=>{
+  const dv=e.target.closest('[data-demoview]');if(dv){const src=DEMOSRC[dv.dataset.demoview];const w=window.open('','_blank');fetch(src).then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);if(w)w.location.href=u}).catch(()=>{if(w)w.close()});return}
   const dm=e.target.closest('[data-demo]');if(dm){toast('This is the demo. Add your own in the Playbook tab.');return}
   const pb=e.target.closest('[data-pba]');if(pb){pbAct(pb.dataset.pb,pb.dataset.pba,pb.dataset.pbv,pb);return}
   const t=e.target.closest('[data-tab]');if(t){go(t.dataset.tab);return}
@@ -609,7 +644,7 @@ document.addEventListener('click',e=>{
   const pv=e.target.closest('[data-pv]');if(pv){S.payView=pv.dataset.pv;render();return}
   const c=e.target.closest('[data-cert]');if(c){S.certPay=c.dataset.cert;S.payView='certs';go('payouts');return}
   const fo=e.target.closest('[data-fopen]');if(fo){openFile(fo.dataset.fopen);return}
-  const fd=e.target.closest('[data-fdel]');if(fd){if(confirm('Delete this uploaded certificate?')){del('files',fd.dataset.fdel);toast('Deleted')}return}
+  const fd=e.target.closest('[data-fdel]');if(fd){if(confirm('Delete this file?')){delFileDoc(files.find(x=>x._id===fd.dataset.fdel));toast('Deleted')}return}
   const ca=e.target.closest('[data-ca]');if(ca){S.certAcc=ca.dataset.ca;render();return}
   const cp=e.target.closest('[data-cp]');if(cp){S.certPay=cp.dataset.cp;render();return}
   const r=e.target.closest('.prow[data-n]');if(r){const n=+r.dataset.n;S.countN=(S.countN===n?n-1:n);render();return}
@@ -626,7 +661,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{const r=e.target.closest&&e.target.closest('.prow[data-n]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();r.click()}});
 document.addEventListener('change',e=>{
   const el=e.target,id=el.id,v=el.value;
-  if(el.dataset&&(el.dataset.pbck!==undefined||el.dataset.pblc!==undefined||el.dataset.pbsel)){pbChange(el)}
+  if(el.dataset&&(el.dataset.pbck!==undefined||el.dataset.pblc!==undefined||el.dataset.pbsel||el.dataset.fcap!==undefined)){pbChange(el)}
   else if(id==='fy'||id==='fy2'){S.year=v;render()}else if(id==='fm'){S.month=v;render()}
   else if(id==='eqacc'){S.eqAcc=v;render()}else if(id==='ry'){S.repYear=v;render()}else if(id==='rm'){S.repMonth=v;render()}
   else if(id==='chout'){S.chOut=v;render()}else if(id==='chfirm'){S.chFirm=v;render()}

@@ -182,3 +182,13 @@ h4{margin:10px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06e
 .x{border:0;background:var(--line);color:var(--ink);border-radius:50%;width:22px;height:22px;cursor:pointer;line-height:1;font-size:11px;flex:none}
 .thumb .x{position:absolute;top:-6px;right:-6px}.x.inl{margin-left:6px;vertical-align:middle;background:transparent;width:auto;height:auto;padding:0 3px;font-size:12px;opacity:.6}.x.inl:hover{opacity:1}
 .upl.sm{padding:6px 11px;font-size:12px}
+/* images on points */
+.clip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;display:inline-flex;gap:4px;align-items:center;vertical-align:middle;margin-left:4px}
+.clip:hover{color:var(--ink);border-color:var(--muted)}.clip.has{background:var(--info-bg);color:var(--accent);border-color:transparent}.clip.on{background:var(--hero);color:var(--hero-ink);border-color:transparent}
+.clip.faint{opacity:.35}li:hover>.clip.faint,.ckrow:hover .clip.faint,.clip.faint:focus-visible,.clip.faint.on{opacity:1}
+@media(hover:none){.clip.faint{opacity:.6}}
+.tray{margin:6px 0 8px;padding:10px;background:var(--surface2);border-radius:12px;list-style:none}
+.ptf{display:flex;flex-direction:column;gap:6px;max-width:190px}.ptf .cap{width:100%;font-size:12px;padding:6px 8px}.capt{font-size:12px;color:var(--muted)}
+.ph{height:96px;width:140px;display:grid;place-items:center;background:var(--line);border-radius:10px;color:var(--muted);font-size:12px}
+.ckrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.ptf .thumb{width:fit-content}
